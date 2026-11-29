@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { WalkRouteDto } from './routes.dto';
+import { QuietRouteDto, WalkRouteDto } from './routes.dto';
+import { DEFAULT_MAX_DETOUR, DEFAULT_SENSITIVITY } from './quiet';
 import { RoutesService } from './routes.service';
 
 @Controller('routes')
@@ -11,5 +12,13 @@ export class RoutesController {
   @HttpCode(200)
   walk(@Body() dto: WalkRouteDto) {
     return this.routes.walk(dto.from, dto.to);
+  }
+
+  // Cicha trasa + najkrótsza do porównania. Brak maxDetour = domyślny limit +50%, null = bez limitu objazdu.
+  @Post('quiet')
+  @HttpCode(200)
+  quiet(@Body() dto: QuietRouteDto) {
+    const maxDetour = dto.maxDetour === undefined ? DEFAULT_MAX_DETOUR : dto.maxDetour;
+    return this.routes.quiet(dto.from, dto.to, dto.sensitivity ?? DEFAULT_SENSITIVITY, maxDetour);
   }
 }

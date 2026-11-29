@@ -10,6 +10,10 @@ export type SensitivityLevel = 'low' | 'medium' | 'high';
 /** Współczynnik kary za hałas: im większy, tym mocniej trasa omija głośne ulice. */
 export const SENSITIVITY: Record<SensitivityLevel, number> = { low: 1, medium: 2.5, high: 6 };
 
+/** Wartości domyślne, gdy żądanie ich nie podaje (limit objazdu +50%, średnia wrażliwość). */
+export const DEFAULT_SENSITIVITY: SensitivityLevel = 'medium';
+export const DEFAULT_MAX_DETOUR = 0.5;
+
 /** Tło miejskie (dB) — hałas poniżej tego poziomu nie jest karany. */
 export const BACKGROUND_DB = 50;
 
