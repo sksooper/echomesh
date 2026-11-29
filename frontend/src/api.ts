@@ -27,8 +27,29 @@ export type ReportResult = {
 
 export type RoutePoint = { lat: number; lng: number };
 
-/** Trasa piesza: punkty jako pary [szerokość, długość], długość w metrach, czas w minutach. */
-export type WalkRoute = { coordinates: [number, number][]; distanceM: number; durationMin: number };
+export type SensitivityLevel = 'low' | 'medium' | 'high';
+
+/** Jeden wariant trasy: punkty jako pary [szerokość, długość], dystans (m), czas (min) i hałas na trasie (dB). */
+export type RouteLeg = {
+  coordinates: [number, number][];
+  distanceM: number;
+  durationMin: number;
+  avgDb: number | null;
+  maxDb: number | null;
+};
+
+/** Cicha trasa i najkrótsza do porównania. */
+export type QuietRoute = {
+  mode: 'walk';
+  sensitivity: SensitivityLevel;
+  /** Wrażliwość użyta ostatecznie (0 = limit objazdu nie pozwolił na cichszą trasę). */
+  sensitivityUsed: number;
+  maxDetour: number | null;
+  /** Limit objazdu zmusił do zmniejszenia wrażliwości na hałas. */
+  detourLimited: boolean;
+  quiet: RouteLeg;
+  direct: RouteLeg;
+};
 
 export type SensorStatus = 'active' | 'inactive' | 'maintenance';
 
@@ -218,5 +239,6 @@ export const reviewReport = (id: number, decision: 'approved' | 'rejected') =>
     body: JSON.stringify({ decision }),
   });
 
-export const walkRoute = (from: RoutePoint, to: RoutePoint) =>
-  req<WalkRoute>('/routes/walk', { method: 'POST', body: JSON.stringify({ from, to }) });
+/** maxDetour: 0.5 = trasa może być o 50% dłuższa niż najkrótsza; null = bez limitu. */
+export const quietRoute = (from: RoutePoint, to: RoutePoint, sensitivity: SensitivityLevel, maxDetour: number | null) =>
+  req<QuietRoute>('/routes/quiet', { method: 'POST', body: JSON.stringify({ mode: 'walk', from, to, sensitivity, maxDetour }) });

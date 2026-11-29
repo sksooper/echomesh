@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { AlertItem, CityEvent, Sensor, WalkRoute } from '../api';
+import type { AlertItem, CityEvent, QuietRoute, Sensor } from '../api';
 import { renderHeat } from '../lib/heatmap';
 import { noiseBand } from '../lib/noise';
+import { isSameRoute } from '../lib/route';
 import { formatRange, timeAgo } from '../lib/time';
 
 export type LatLngPoint = { lat: number; lng: number };
@@ -66,7 +67,7 @@ type Props = {
   /** Trasa: punkty A / B i policzona linia (null, dopóki nie wyznaczono). */
   routeFrom: LatLngPoint | null;
   routeTo: LatLngPoint | null;
-  route: WalkRoute | null;
+  route: QuietRoute | null;
 };
 
 export default function NoiseMap({
@@ -315,7 +316,7 @@ export default function NoiseMap({
     else group.remove();
   }, [layers.reports]);
 
-  // 10) trasa: znaczniki A / B i niebieska linia; po wyznaczeniu trasy mapa dopasowuje widok do jej przebiegu
+  // 10) trasa: znaczniki A / B, cicha trasa (niebieska) i najkrótsza (szara, przerywana); widok dopasowuje się do obu
   useEffect(() => {
     const layer = routeLayerRef.current;
     const map = mapRef.current;
@@ -329,8 +330,15 @@ export default function NoiseMap({
       }).addTo(layer);
 
     if (route) {
-      const line = L.polyline(route.coordinates, { color: '#2563eb', weight: 5, opacity: 0.85 }).addTo(layer);
-      map.fitBounds(line.getBounds(), { padding: [48, 48] });
+      // najkrótsza trasa: szara, przerywana (pod spodem); cicha: niebieska, pełna linia (na wierzchu)
+      const quiet = L.polyline(route.quiet.coordinates, { color: '#2563eb', weight: 5, opacity: 0.9 });
+      const bounds = quiet.getBounds();
+      if (!isSameRoute(route)) {
+        const direct = L.polyline(route.direct.coordinates, { color: '#64748b', weight: 4, opacity: 0.9, dashArray: '8 8' }).addTo(layer);
+        bounds.extend(direct.getBounds());
+      }
+      quiet.addTo(layer);
+      map.fitBounds(bounds, { padding: [48, 48] });
     }
     if (routeFrom) pin(routeFrom, 'A', 'route-pin-a');
     if (routeTo) pin(routeTo, 'B', 'route-pin-b');

@@ -13,8 +13,8 @@ import {
   Health,
   ModerationItem,
   MyReport,
+  QuietRoute,
   Sensor,
-  WalkRoute,
 } from './api';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
@@ -59,7 +59,7 @@ export default function Dashboard() {
   const [pickTarget, setPickTarget] = useState<PickTarget>(null);
   const [routeFrom, setRouteFrom] = useState<LatLngPoint | null>(null);
   const [routeTo, setRouteTo] = useState<LatLngPoint | null>(null);
-  const [route, setRoute] = useState<WalkRoute | null>(null);
+  const [route, setRoute] = useState<QuietRoute | null>(null);
   const [reportPoint, setReportPoint] = useState<LatLngPoint | null>(null);
   const [layers, setLayers] = useState<Layers>({ sensors: true, heat: true, events: true, reports: true });
   // filtry strumienia zdarzeń; minDb = 0 oznacza "bez progu"
