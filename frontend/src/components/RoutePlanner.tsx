@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError, quietRoute, QuietRoute, SensitivityLevel } from '../api';
-import { formatDistance, formatDuration } from '../lib/format';
 import type { LatLngPoint } from './NoiseMap';
+import RouteComparison from './RouteComparison';
 
 export type RoutePickTarget = 'from' | 'to';
 
@@ -147,15 +147,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      {route && (
-        <div className="rounded-lg bg-white p-4 shadow ring-1 ring-slate-200">
-          <div className="text-xs font-medium text-slate-500">Cicha trasa piesza</div>
-          <div className="mt-1 flex items-baseline gap-4 whitespace-nowrap">
-            <span className="text-2xl font-semibold">{formatDistance(route.quiet.distanceM)}</span>
-            <span className="text-slate-600">ok. {formatDuration(route.quiet.durationMin)}</span>
-          </div>
-        </div>
-      )}
+      {route && <RouteComparison route={route} />}
     </div>
   );
 }
