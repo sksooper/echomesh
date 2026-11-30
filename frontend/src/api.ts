@@ -258,3 +258,16 @@ export const quietRoute = (from: RoutePoint, to: RoutePoint, sensitivity: Sensit
 
 export const getKpi = (hours: number) => req<Kpi>(`/stats/kpi?hours=${hours}`);
 export const getHourly = (hours: number) => req<HourlyPoint[]>(`/stats/hourly?hours=${hours}`);
+
+/** Pobiera raport CSV (z tokenem) i zapisuje go jako plik — zwykły link nie wyśle nagłówka Authorization. */
+export async function downloadReport(hours: number): Promise<void> {
+  const token = tokenStore.get();
+  const res = await fetch(`${API}/stats/export?hours=${hours}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'echomesh-raport.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}

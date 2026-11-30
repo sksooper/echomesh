@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { getKpi, Kpi } from '../api';
+import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { downloadReport, getHourly, getKpi, HourlyPoint, Kpi, Sensor } from '../api';
+import { pivotHourly } from '../lib/chart';
 
 const RANGES = [
   { value: 6, label: 'Ostatnie 6 h' },
@@ -8,19 +10,25 @@ const RANGES = [
   { value: 168, label: 'Ostatnie 7 dni' },
 ];
 
+const COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2'];
+
 const dbText = (v: number | null) => (v === null ? '—' : `${v.toFixed(1).replace('.', ',')} dB`);
 
 /** Pulpit analityka: karty KPI (średni hałas, czujniki online, anomalie, godzina szczytu) dla wybranego zakresu czasu. */
-export default function AnalyticsView() {
+export default function AnalyticsView({ sensors }: { sensors: Sensor[] }) {
   const [hours, setHours] = useState(24);
   const [kpi, setKpi] = useState<Kpi | null>(null);
+  const [points, setPoints] = useState<HourlyPoint[]>([]);
+  const [sensorId, setSensorId] = useState<number | null>(null); // null = wszystkie czujniki
   const [error, setError] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const load = () =>
-      getKpi(hours)
-        .then((k) => {
+      Promise.all([getKpi(hours), getHourly(hours)])
+        .then(([k, h]) => {
           setKpi(k);
+          setPoints(h);
           setError(false);
         })
         .catch(() => setError(true));
@@ -28,6 +36,19 @@ export default function AnalyticsView() {
     const id = setInterval(load, 15_000);
     return () => clearInterval(id);
   }, [hours]);
+
+  const { rows, series } = pivotHourly(points, sensorId);
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      await downloadReport(hours);
+    } catch {
+      setError(true);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const card = (label: string, value: string, hint?: string) => (
     <div className="rounded-lg bg-white p-4 shadow ring-1 ring-slate-200">
@@ -41,17 +62,27 @@ export default function AnalyticsView() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="whitespace-nowrap text-lg font-semibold">Analityka hałasu</h2>
-        <select
-          value={hours}
-          onChange={(e) => setHours(Number(e.target.value))}
-          className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
-        >
-          {RANGES.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={hours}
+            onChange={(e) => setHours(Number(e.target.value))}
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            {RANGES.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={exporting}
+            className="whitespace-nowrap rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            {exporting ? 'Pobieram…' : 'Eksport CSV'}
+          </button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-600">Nie udało się pobrać danych.</p>}
@@ -66,6 +97,43 @@ export default function AnalyticsView() {
           kpi?.peakHour ? `średnio ${dbText(kpi.peakHour.avgDb)}` : undefined,
         )}
       </div>
+
+      <section className="rounded-lg bg-white p-4 shadow ring-1 ring-slate-200">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="whitespace-nowrap font-medium">Poziom hałasu w czasie (średnie godzinowe)</h3>
+          <select
+            value={sensorId ?? ''}
+            onChange={(e) => setSensorId(e.target.value === '' ? null : Number(e.target.value))}
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="">Wszystkie czujniki</option>
+            {sensors.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {rows.length === 0 ? (
+          <p className="py-10 text-center text-sm text-slate-500">Brak pomiarów w wybranym zakresie.</p>
+        ) : (
+          <ResponsiveContainer width="100%" height={320}>
+            <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="label" minTickGap={32} />
+              <YAxis domain={[40, 100]} unit=" dB" width={64} />
+              <Tooltip />
+              <Legend />
+              {/* próg alertu (domyślnie 75 dB) */}
+              <ReferenceLine y={75} stroke="#dc2626" strokeDasharray="4 4" />
+              {series.map((name, i) => (
+                <Line key={name} type="monotone" dataKey={name} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} connectNulls />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </section>
     </div>
   );
 }
