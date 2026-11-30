@@ -16,6 +16,7 @@ import {
   QuietRoute,
   Sensor,
 } from './api';
+import AnalyticsView from './components/AnalyticsView';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
 import EventList from './components/EventList';
@@ -26,6 +27,8 @@ import NoiseMap, { LatLngPoint, Layers, MapFocus } from './components/NoiseMap';
 import RoutePlanner from './components/RoutePlanner';
 import SensorList from './components/SensorList';
 
+/** Widok całej aplikacji: mapa z panelem, analityka (analityk+), administracja (admin). */
+type View = 'map' | 'analytics' | 'admin';
 type Tab = 'feed' | 'sensors' | 'events' | 'route' | 'reports' | 'moderation';
 /** Co oznacza najbliższe kliknięcie na mapie. */
 type PickTarget = 'report' | 'from' | 'to' | null;
@@ -51,6 +54,7 @@ export default function Dashboard() {
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [offline, setOffline] = useState(false);
   const [tab, setTab] = useState<Tab>('feed');
+  const [view, setView] = useState<View>('map');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   // miejsce zgłoszenia hałasu wskazywane na mapie (używa go okno czatu)
@@ -133,6 +137,12 @@ export default function Dashboard() {
   // pokazanie miejsca zgłoszenia na mapie
   const focusOn = (lat: number, lng: number) => setFocus((f) => ({ lat, lng, n: (f?.n ?? 0) + 1 }));
 
+  // zakładki widoków zależą od roli: analityka widzi analityk i administrator
+  const navItems: { id: View; label: string }[] = [
+    { id: 'map', label: 'Mapa' },
+    ...(canModerate ? [{ id: 'analytics' as View, label: 'Analityka' }] : []),
+  ];
+
   const tabs = canModerate
     ? [...TABS, { id: 'moderation' as Tab, label: pending.length > 0 ? `Moderacja (${pending.length})` : 'Moderacja' }]
     : TABS;
@@ -151,6 +161,20 @@ export default function Dashboard() {
     <div className="flex h-screen flex-col bg-slate-50 text-slate-900">
       <header className="flex items-center justify-between gap-4 border-b bg-white px-6 py-3">
         <span className="whitespace-nowrap text-xl font-semibold">EchoMesh</span>
+        <nav className="flex flex-1 gap-1 overflow-x-auto">
+          {navItems.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => setView(n.id)}
+              className={`whitespace-nowrap rounded px-3 py-1 text-sm font-medium ${
+                view === n.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {n.label}
+            </button>
+          ))}
+        </nav>
         <div className="flex items-center gap-4 whitespace-nowrap text-sm text-slate-600">
           <span className="flex items-center gap-2">
             <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-green-500' : 'bg-red-500'}`} />
@@ -171,6 +195,11 @@ export default function Dashboard() {
         </div>
       </header>
 
+      {view === 'analytics' && canModerate ? (
+        <main className="min-h-0 flex-1 overflow-y-auto p-6">
+          <AnalyticsView />
+        </main>
+      ) : (
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* mapa zajmuje całą dostępną przestrzeń */}
         <div className="relative min-h-[20rem] flex-1">
@@ -249,6 +278,7 @@ export default function Dashboard() {
           </div>
         </aside>
       </main>
+      )}
     </div>
   );
 }

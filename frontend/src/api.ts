@@ -51,6 +51,19 @@ export type QuietRoute = {
   direct: RouteLeg;
 };
 
+/** Wskaźniki do kart KPI (analityk / administrator). */
+export type Kpi = {
+  hours: number;
+  avgDb: number | null;
+  sensorsOnline: number;
+  sensorsTotal: number;
+  anomalies: number;
+  peakHour: { hour: number; avgDb: number } | null;
+};
+
+/** Średnia godzinowa hałasu jednego czujnika. */
+export type HourlyPoint = { hour: string; sensorId: number; sensorName: string; avgDb: number; maxDb: number; count: number };
+
 export type SensorStatus = 'active' | 'inactive' | 'maintenance';
 
 export type Sensor = {
@@ -242,3 +255,6 @@ export const reviewReport = (id: number, decision: 'approved' | 'rejected') =>
 /** maxDetour: 0.5 = trasa może być o 50% dłuższa niż najkrótsza; null = bez limitu. */
 export const quietRoute = (from: RoutePoint, to: RoutePoint, sensitivity: SensitivityLevel, maxDetour: number | null) =>
   req<QuietRoute>('/routes/quiet', { method: 'POST', body: JSON.stringify({ mode: 'walk', from, to, sensitivity, maxDetour }) });
+
+export const getKpi = (hours: number) => req<Kpi>(`/stats/kpi?hours=${hours}`);
+export const getHourly = (hours: number) => req<HourlyPoint[]>(`/stats/hourly?hours=${hours}`);
