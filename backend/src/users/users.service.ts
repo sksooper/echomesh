@@ -38,6 +38,16 @@ export class UsersService implements OnModuleInit {
     return rows[0] ?? null;
   }
 
+  findAll(): Promise<User[]> {
+    return this.db.query<User>(`SELECT ${PUBLIC_COLUMNS} FROM users ORDER BY id`);
+  }
+
+  /** Zmiana roli użytkownika; null, gdy użytkownik nie istnieje. */
+  async setRole(id: number, role: Role): Promise<User | null> {
+    const rows = await this.db.query<User>(`UPDATE users SET role = $2 WHERE id = $1 RETURNING ${PUBLIC_COLUMNS}`, [id, role]);
+    return rows[0] ?? null;
+  }
+
   async findByEmail(email: string): Promise<UserWithHash | null> {
     const rows = await this.db.query<UserWithHash>(
       `SELECT ${PUBLIC_COLUMNS}, password_hash AS "passwordHash" FROM users WHERE email = $1`,
