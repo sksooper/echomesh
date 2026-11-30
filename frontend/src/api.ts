@@ -227,7 +227,21 @@ export function getAlerts(q: AlertQuery = {}) {
 }
 
 // domyślnie backend zwraca trwające i zaplanowane wydarzenia (scope=current)
-export const getEvents = () => req<CityEvent[]>('/city-events');
+// scope: current = trwające i zaplanowane (mapa), all = także zakończone (administracja)
+export const getEvents = (scope: 'current' | 'all' = 'current') => req<CityEvent[]>(`/city-events?scope=${scope}`);
+
+export type EventInput = { title: string; startTime: string; endTime: string; lat: number; lng: number };
+export const createEvent = (e: EventInput) => req<CityEvent>('/city-events', { method: 'POST', body: JSON.stringify(e) });
+export const updateEvent = (id: number, e: Partial<EventInput>) =>
+  req<CityEvent>(`/city-events/${id}`, { method: 'PATCH', body: JSON.stringify(e) });
+export const deleteEvent = (id: number) => req<void>(`/city-events/${id}`, { method: 'DELETE' });
+
+/** Administracja: status czujnika oraz użytkownicy i role (tylko administrator). */
+export const setSensorStatus = (id: number, status: SensorStatus) =>
+  req<Sensor>(`/sensors/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+export const getUsers = () => req<User[]>('/users');
+export const setUserRole = (id: number, role: Role) =>
+  req<User>(`/users/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) });
 
 export const login = (email: string, password: string) =>
   req<AuthResult>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });

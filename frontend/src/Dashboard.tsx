@@ -16,6 +16,7 @@ import {
   QuietRoute,
   Sensor,
 } from './api';
+import AdminView from './components/AdminView';
 import AnalyticsView from './components/AnalyticsView';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
@@ -141,6 +142,7 @@ export default function Dashboard() {
   const navItems: { id: View; label: string }[] = [
     { id: 'map', label: 'Mapa' },
     ...(canModerate ? [{ id: 'analytics' as View, label: 'Analityka' }] : []),
+    ...(user?.role === 'admin' ? [{ id: 'admin' as View, label: 'Administracja' }] : []),
   ];
 
   const tabs = canModerate
@@ -198,6 +200,10 @@ export default function Dashboard() {
       {view === 'analytics' && canModerate ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-6">
           <AnalyticsView sensors={sensors} />
+        </main>
+      ) : view === 'admin' && user?.role === 'admin' ? (
+        <main className="min-h-0 flex-1 overflow-y-auto p-6">
+          <AdminView sensors={sensors} onChanged={() => setRefresh((n) => n + 1)} />
         </main>
       ) : (
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
