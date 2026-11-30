@@ -54,4 +54,10 @@ export class SensorsService {
     const rows = await this.db.query<Row>(`${SELECT_SENSORS} WHERE s.id = $1`, [id]);
     return rows[0] ? toSensor(rows[0]) : null;
   }
+
+  /** Zmiana statusu czujnika (tylko administrator). Czujnik nieaktywny nie przyjmuje pomiarów (POST /measurements → 409). */
+  async setStatus(id: number, status: SensorStatus): Promise<Sensor | null> {
+    const rows = await this.db.query('UPDATE sensors SET status = $2 WHERE id = $1 RETURNING id', [id, status]);
+    return rows.length > 0 ? this.findOne(id) : null;
+  }
 }

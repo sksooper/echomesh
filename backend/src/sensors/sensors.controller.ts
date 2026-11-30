@@ -1,4 +1,6 @@
-import { Controller, Get, NotFoundException, Param, ParseIntPipe } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, ParseIntPipe, Patch } from '@nestjs/common';
+import { Roles } from '../auth/decorators';
+import { SetSensorStatusDto } from './sensors.dto';
 import { SensorsService } from './sensors.service';
 
 @Controller('sensors')
@@ -14,6 +16,15 @@ export class SensorsController {
   @Get(':id')
   async one(@Param('id', ParseIntPipe) id: number) {
     const sensor = await this.sensors.findOne(id);
+    if (!sensor) throw new NotFoundException(`Sensor ${id} not found`);
+    return sensor;
+  }
+
+  // Zmiana statusu punktu pomiarowego: tylko administrator
+  @Roles('admin')
+  @Patch(':id/status')
+  async setStatus(@Param('id', ParseIntPipe) id: number, @Body() dto: SetSensorStatusDto) {
+    const sensor = await this.sensors.setStatus(id, dto.status);
     if (!sensor) throw new NotFoundException(`Sensor ${id} not found`);
     return sensor;
   }
