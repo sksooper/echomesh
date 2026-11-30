@@ -43,6 +43,12 @@ Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie
 | GET | `/chat/reports?review=pending` | kolejka moderacji (z treścią zgłoszeń) — **analityk** |
 | POST | `/routes/walk` | najkrótsza trasa piesza `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
 | POST | `/routes/quiet` | cicha trasa piesza + najkrótsza do porównania `{ from, to, sensitivity?, maxDetour? }` → `{ quiet, direct, detourLimited, … }` |
+| GET | `/stats/kpi?hours=24` | wskaźniki KPI: średni hałas, czujniki online, anomalie, godzina szczytu — **analityk** |
+| GET | `/stats/hourly?hours=24&sensorId=1` | średnie godzinowe per czujnik (dane do wykresu) — **analityk** |
+| GET | `/stats/export?hours=24` | raport CSV (separator `;`, przecinek dziesiętny, BOM UTF-8 — otwiera się poprawnie w polskim Excelu) — **analityk** |
+| PATCH | `/sensors/:id/status` | `{ status: "active" \| "inactive" \| "maintenance" }` — **admin** |
+| GET | `/users` | lista użytkowników — **admin** |
+| PATCH | `/users/:id/role` | `{ role: "resident" \| "analyst" \| "admin" }` — **admin** (własnej roli zmienić nie można) |
 | PATCH | `/chat/reports/:id/review` | `{ decision: "approved" \| "rejected" }` — **analityk**; zatwierdzenie tworzy alert na mapie |
 | GET | `/sensors` | lista czujników z ostatnim odczytem i flagą `stale` |
 | GET | `/sensors/:id` | szczegóły jednego czujnika |
@@ -132,7 +138,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 ### Głos
 - W oknie czatu przycisk **„Mów zamiast pisać”** (rozpoznawanie mowy, Web Speech API, `pl-PL`) i opcja **„Czytaj odpowiedzi”** (synteza mowy). Działa w przeglądarkach z obsługą Web Speech API (Chrome / Edge / Safari); w pozostałych przycisk jest ukryty.
 
-## Trasy piesze (część 1: najkrótsza trasa)
+## Trasy piesze
 - **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych z obszaru `OSM_BBOX` (domyślnie centrum Wrocławia), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy.
 - **`POST /routes/walk`**: punkt jest „przyciągany” do najbliższego wierzchołka grafu (indeks GIST, operator `<->`; dalej niż 500 m od drogi → 400), potem `pgr_dijkstra` (pgRouting) liczy najkrótszą trasę po nieskierowanym grafie. Do algorytmu trafiają tylko krawędzie z prostokąta wokół startu i celu, więc zapytanie nie ładuje całej sieci. Czas = dystans przy 5 km/h. Brak zaimportowanych dróg → 503, brak połączenia punktów → 404.
 - Na froncie: zakładka **Trasa** — punkty A i B wskazuje się kliknięciem na mapie, wynik (dystans, czas) widać w panelu, a niebieska linia na mapie.
@@ -141,10 +147,16 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 ## Testy jednostkowe (backend)
 - `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg i zapytanie Overpass (pliki `*.test.ts` obok kodu).
 
-## Ciche trasy (część 2: hałas w kosztach krawędzi)
+## Ciche trasy
 - **`POST /routes/quiet`**: `{ "mode": "walk", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (pola poza `from`/`to` opcjonalne; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = bez limitu). Zwraca `quiet` (cicha trasa) i `direct` (najkrótsza do porównania); każda ma `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
 - **Model hałasu w SQL** (`routes/noise-sql.ts`) to ta sama matematyka co termiczna mapa na froncie: IDW z ostatnich odczytów aktywnych czujników (świeżych, `STALE_MINUTES`), zmieszane z tłem 50 dB (zasięg 1500 m), plus do +20 dB wokół trwających wydarzeń. Poziom liczony jest w środku każdej krawędzi i zapisywany w tabeli tymczasowej `route_edges` (jedna transakcja = jeden model dla wszystkich wariantów trasy).
 - **Koszt krawędzi:** `długość × (1 + wrażliwość × ((dB − 50) / 10)²)`; wrażliwość: niska = 1, średnia = 2,5, wysoka = 6; cichsze niż tło nie dostaje bonusu. `pgr_dijkstra` liczy trasę z tym kosztem.
 - **Limit objazdu:** jeśli cicha trasa jest dłuższa niż najkrótsza × (1 + `maxDetour`), wrażliwość jest zmniejszana o połowę (do 5 razy); gdy to nie pomaga, zwracana jest najkrótsza (`sensitivityUsed = 0`). Flaga `detourLimited` mówi, że limit zadziałał.
 - Na froncie (zakładka **Trasa**): wybór wrażliwości i limitu objazdu, cicha trasa (niebieska) i najkrótsza (szara, przerywana) na mapie oraz tabela porównawcza (dystans, czas, średni i maksymalny hałas).
 - Czyste elementy logiki (`routes/quiet.ts`: koszt, limit objazdu, wybór wrażliwości) i walidacja DTO są pokryte testami: `docker compose exec backend npm test`.
+
+## Analityka i administracja
+- Po zalogowaniu w nagłówku widać przełącznik widoków: **Mapa** (wszyscy), **Analityka** (analityk i administrator), **Administracja** (tylko administrator).
+- **Analityka:** karty KPI dla wybranego zakresu (6 h – 7 dni), wykres średnich godzinowych (Recharts; wszystkie czujniki lub jeden — wtedy linia średnia i maksymalna) z zaznaczonym progiem alertu 75 dB oraz przycisk **Eksport CSV**.
+- **Administracja:** zmiana statusu czujnika (aktywny / nieaktywny / serwis; nieaktywny nie przyjmuje pomiarów), lista użytkowników ze zmianą roli (nie można zmienić własnej roli, więc zawsze zostaje co najmniej jeden administrator) oraz baza wydarzeń miejskich (dodawanie, edycja, usuwanie — wydarzenia od razu pojawiają się na mapie).
+- Uprawnienia egzekwuje backend (`@Roles`), a widoki w interfejsie tylko go odzwierciedlają.
