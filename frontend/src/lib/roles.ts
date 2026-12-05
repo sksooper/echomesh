@@ -1,7 +1,11 @@
 import type { Role } from '../api';
+import { t, tk } from '../i18n';
 
-export const ROLE_LABEL: Record<Role, string> = {
-  resident: 'Mieszkaniec',
-  analyst: 'Analityk',
-  admin: 'Administrator',
+const ROLE_LABEL: Record<Role, string> = {
+  resident: tk('Mieszkaniec'),
+  analyst: tk('Analityk'),
+  admin: tk('Administrator'),
 };
+
+/** Nazwa roli w aktualnym języku. */
+export const roleLabel = (role: Role) => t(ROLE_LABEL[role]);

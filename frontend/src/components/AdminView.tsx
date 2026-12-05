@@ -17,7 +17,7 @@ import {
 } from '../api';
 import { useAuth } from '../auth';
 import { formatRange } from '../lib/time';
-import { ROLE_LABEL } from '../lib/roles';
+import { roleLabel } from '../lib/roles';
 
 const STATUS_LABEL: Record<SensorStatus, string> = { active: 'aktywny', inactive: 'nieaktywny', maintenance: 'serwis' };
 const ROLES: Role[] = ['resident', 'analyst', 'admin'];
@@ -154,7 +154,7 @@ export default function AdminView({ sensors, onChanged }: Props) {
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {ROLE_LABEL[r]}
+                    {roleLabel(r)}
                   </option>
                 ))}
               </select>

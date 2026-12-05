@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from './auth';
-import { ROLE_LABEL } from './lib/roles';
+import { tk, useI18n } from './i18n';
+import { roleLabel } from './lib/roles';
 import {
   AlertItem,
   CityEvent,
@@ -21,6 +22,7 @@ import AnalyticsView from './components/AnalyticsView';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
 import EventList from './components/EventList';
+import LanguageSwitcher from './components/LanguageSwitcher';
 import MapOverlay from './components/MapOverlay';
 import ModerationQueue from './components/ModerationQueue';
 import MyReportsList from './components/MyReportsList';
@@ -33,16 +35,18 @@ type View = 'map' | 'analytics' | 'admin';
 type Tab = 'feed' | 'sensors' | 'events' | 'route' | 'reports' | 'moderation';
 /** Co oznacza najbliższe kliknięcie na mapie. */
 type PickTarget = 'report' | 'from' | 'to' | null;
+// etykiety to klucze tłumaczeń (tk) — tłumaczone przy rysowaniu, więc zmieniają się razem z językiem
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'feed', label: 'Strumień' },
-  { id: 'sensors', label: 'Czujniki' },
-  { id: 'events', label: 'Wydarzenia' },
-  { id: 'route', label: 'Trasa' },
-  { id: 'reports', label: 'Zgłoszenia' },
+  { id: 'feed', label: tk('Strumień') },
+  { id: 'sensors', label: tk('Czujniki') },
+  { id: 'events', label: tk('Wydarzenia') },
+  { id: 'route', label: tk('Trasa') },
+  { id: 'reports', label: tk('Zgłoszenia') },
 ];
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const [health, setHealth] = useState<Health | null>(null);
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -140,24 +144,27 @@ export default function Dashboard() {
 
   // zakładki widoków zależą od roli: analityka widzi analityk i administrator
   const navItems: { id: View; label: string }[] = [
-    { id: 'map', label: 'Mapa' },
-    ...(canModerate ? [{ id: 'analytics' as View, label: 'Analityka' }] : []),
-    ...(user?.role === 'admin' ? [{ id: 'admin' as View, label: 'Administracja' }] : []),
+    { id: 'map', label: t('Mapa') },
+    ...(canModerate ? [{ id: 'analytics' as View, label: t('Analityka') }] : []),
+    ...(user?.role === 'admin' ? [{ id: 'admin' as View, label: t('Administracja') }] : []),
   ];
 
-  const tabs = canModerate
-    ? [...TABS, { id: 'moderation' as Tab, label: pending.length > 0 ? `Moderacja (${pending.length})` : 'Moderacja' }]
-    : TABS;
+  const tabs = [
+    ...TABS.map((tab) => ({ ...tab, label: t(tab.label) })),
+    ...(canModerate
+      ? [{ id: 'moderation' as Tab, label: pending.length > 0 ? t('Moderacja ({n})', { n: pending.length }) : t('Moderacja') }]
+      : []),
+  ];
 
   // Stan systemu w nagłówku — bez technicznych szczegółów (wersje PostGIS itp. zostają w /health)
   const ok = !offline && health?.db.up === true;
   const statusText = offline
-    ? 'Brak połączenia z serwerem'
+    ? t('Brak połączenia z serwerem')
     : health && !health.db.up
-      ? 'Problem z bazą danych'
+      ? t('Problem z bazą danych')
       : health
-        ? 'System działa'
-        : 'Łączenie…';
+        ? t('System działa')
+        : t('Łączenie…');
 
   return (
     <div className="flex h-screen flex-col bg-slate-50 text-slate-900">
@@ -184,15 +191,16 @@ export default function Dashboard() {
           </span>
           {user && (
             <span className="hidden sm:inline">
-              <span className="font-medium text-slate-900">{user.name}</span> · {ROLE_LABEL[user.role]}
+              <span className="font-medium text-slate-900">{user.name}</span> · {roleLabel(user.role)}
             </span>
           )}
+          <LanguageSwitcher />
           <button
             type="button"
             onClick={logout}
             className="whitespace-nowrap rounded border border-slate-300 px-3 py-1 hover:bg-slate-50"
           >
-            Wyloguj
+            {t('Wyloguj')}
           </button>
         </div>
       </header>
@@ -229,9 +237,9 @@ export default function Dashboard() {
           <MapOverlay layers={layers} onChange={setLayers} />
           {(pickTarget === 'from' || pickTarget === 'to') && (
             <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow">
-              Kliknij na mapie {pickTarget === 'from' ? 'punkt startu (A)' : 'punkt docelowy (B)'}
+              {pickTarget === 'from' ? t('Kliknij na mapie punkt startu (A)') : t('Kliknij na mapie punkt docelowy (B)')}
               <button type="button" onClick={() => setPickTarget(null)} className="rounded border border-white/40 px-2 py-0.5 hover:bg-white/10">
-                Anuluj
+                {t('Anuluj')}
               </button>
             </div>
           )}
@@ -248,16 +256,16 @@ export default function Dashboard() {
         {/* panel boczny z zakładkami */}
         <aside className="flex min-h-0 w-full flex-col border-t bg-white lg:w-96 lg:border-l lg:border-t-0">
           <nav className="flex overflow-x-auto border-b">
-            {tabs.map((t) => (
+            {tabs.map((item) => (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(item.id)}
                 className={`whitespace-nowrap px-3 py-2 text-sm font-medium ${
-                  tab === t.id ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500 hover:text-slate-700'
+                  tab === item.id ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
           </nav>
