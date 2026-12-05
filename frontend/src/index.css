@@ -11,7 +11,7 @@
   border-radius: 9999px;
 }
 .sensor-dot { border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
-.sensor-selected .sensor-dot { outline: 3px solid #0f172a; } /* ramka wybranego czujnika */
+.sensor-selected .sensor-dot { outline: 3px solid rgb(var(--slate-900)); } /* ramka wybranego czujnika (jasna w ciemnym motywie) */
 /* pulsujący pierścień = czujnik "na żywo" (kolor przekazany zmienną --c) */
 .sensor-pulse { background: var(--c); opacity: 0.6; animation: sensor-pulse 1.8s ease-out infinite; }
 .sensor-stale .sensor-pulse { display: none; } /* nieaktualny odczyt nie pulsuje */
@@ -49,3 +49,17 @@
 }
 .route-pin-a span { background: #16a34a; }
 .route-pin-b span { background: #dc2626; }
+
+/* ===== Ciemny motyw (klasa "dark" na <html>; paleta kolorów — tailwind.config.js) ===== */
+/* color-scheme: przeglądarka rysuje ciemne pola formularzy, paski przewijania i kalendarz datetime-local */
+html.dark { color-scheme: dark; }
+/* Kafelki OSM nie mają wersji ciemnej, więc odwracamy ich kolory filtrem; znaczniki, strefy i mapa
+   termiczna leżą w innych warstwach Leafleta (pane), więc zachowują prawdziwe kolory */
+.dark .leaflet-container { background: #0f172a; }
+.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.55); }
+.dark .leaflet-bar a { background: #1e293b; color: #e2e8f0; border-bottom-color: #334155; }
+.dark .leaflet-bar a:hover { background: #334155; }
+.dark .leaflet-control-attribution { background: rgba(15, 23, 42, 0.8) !important; color: #cbd5e1; }
+.dark .leaflet-control-attribution a { color: #93c5fd; }
+.dark .leaflet-tooltip { background: #1e293b; color: #e2e8f0; border-color: #334155; }
+.dark .leaflet-tooltip-top::before { border-top-color: #1e293b; }

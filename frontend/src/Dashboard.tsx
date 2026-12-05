@@ -23,6 +23,7 @@ import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
 import EventList from './components/EventList';
 import LanguageSwitcher from './components/LanguageSwitcher';
+import ThemeToggle from './components/ThemeToggle';
 import MapOverlay from './components/MapOverlay';
 import ModerationQueue from './components/ModerationQueue';
 import MyReportsList from './components/MyReportsList';
@@ -195,6 +196,7 @@ export default function Dashboard() {
             </span>
           )}
           <LanguageSwitcher />
+          <ThemeToggle />
           <button
             type="button"
             onClick={logout}

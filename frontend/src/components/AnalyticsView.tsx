@@ -13,6 +13,10 @@ const RANGES = [
 ];
 
 const COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2'];
+// Siatka, osie i dymek wykresu biorą kolory ze zmiennych motywu (tailwind.config.js), więc pasują do jasnego i ciemnego
+const GRID = 'rgb(var(--slate-200))';
+const AXIS = { fill: 'rgb(var(--slate-500))', fontSize: 12 };
+const TOOLTIP = { backgroundColor: 'rgb(var(--white))', borderColor: 'rgb(var(--slate-200))', color: 'rgb(var(--slate-900))' };
 
 
 /** Pulpit analityka: karty KPI (średni hałas, czujniki online, anomalie, godzina szczytu) dla wybranego zakresu czasu. */
@@ -122,10 +126,10 @@ export default function AnalyticsView({ sensors }: { sensors: Sensor[] }) {
         ) : (
           <ResponsiveContainer width="100%" height={320}>
             <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="label" minTickGap={32} />
-              <YAxis domain={[40, 100]} unit=" dB" width={64} />
-              <Tooltip />
+              <CartesianGrid strokeDasharray="3 3" stroke={GRID} />
+              <XAxis dataKey="label" minTickGap={32} tick={AXIS} stroke={GRID} />
+              <YAxis domain={[40, 100]} unit=" dB" width={64} tick={AXIS} stroke={GRID} />
+              <Tooltip contentStyle={TOOLTIP} labelStyle={{ color: TOOLTIP.color }} />
               <Legend />
               {/* próg alertu (domyślnie 75 dB) */}
               <ReferenceLine y={75} stroke="#dc2626" strokeDasharray="4 4" />

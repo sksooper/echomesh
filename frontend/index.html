@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EchoMesh</title>
+    <script>
+      // Motyw ustawiamy PRZED załadowaniem Reacta, żeby strona nie mignęła na biało w ciemnym motywie:
+      // zapisany wybór użytkownika, a przy pierwszej wizycie — ustawienie systemu operacyjnego.
+      try {
+        var saved = localStorage.getItem('echomesh.theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
