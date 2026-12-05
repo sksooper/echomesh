@@ -16,10 +16,11 @@ import {
   User,
 } from '../api';
 import { useAuth } from '../auth';
+import { tk, useI18n } from '../i18n';
+import { SENSOR_STATUSES, sensorStatusLabel } from '../lib/sensors';
 import { formatRange } from '../lib/time';
 import { roleLabel } from '../lib/roles';
 
-const STATUS_LABEL: Record<SensorStatus, string> = { active: 'aktywny', inactive: 'nieaktywny', maintenance: 'serwis' };
 const ROLES: Role[] = ['resident', 'analyst', 'admin'];
 
 const select = 'rounded border border-slate-300 bg-white px-2 py-1 text-sm';
@@ -44,8 +45,10 @@ type Props = {
 /** Panel administratora: status czujników, użytkownicy i role, baza wydarzeń miejskich. */
 export default function AdminView({ sensors, onChanged }: Props) {
   const { user: me } = useAuth();
+  const { t } = useI18n();
   const [users, setUsers] = useState<User[]>([]);
   const [events, setEvents] = useState<CityEvent[]>([]);
+  // klucz komunikatu (tłumaczony przy wyświetlaniu, więc reaguje na zmianę języka)
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -56,7 +59,7 @@ export default function AdminView({ sensors, onChanged }: Props) {
         setUsers(u);
         setEvents(e);
       })
-      .catch(() => setError('Nie udało się pobrać danych.'));
+      .catch(() => setError(tk('Nie udało się pobrać danych.')));
   }, []);
   useEffect(load, [load]);
 
@@ -67,7 +70,11 @@ export default function AdminView({ sensors, onChanged }: Props) {
       await action();
       after?.();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 400 ? 'Sprawdź dane (np. koniec wydarzenia musi być po początku).' : 'Operacja nie powiodła się.');
+      setError(
+        e instanceof ApiError && e.status === 400
+          ? tk('Sprawdź dane (np. koniec wydarzenia musi być po początku).')
+          : tk('Operacja nie powiodła się.'),
+      );
     }
   };
 
@@ -112,11 +119,11 @@ export default function AdminView({ sensors, onChanged }: Props) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h2 className="whitespace-nowrap text-lg font-semibold">Administracja</h2>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      <h2 className="whitespace-nowrap text-lg font-semibold">{t('Administracja')}</h2>
+      {error && <p className="text-sm text-red-600">{t(error)}</p>}
 
       <section className={section}>
-        <h3 className="mb-3 font-medium">Czujniki</h3>
+        <h3 className="mb-3 font-medium">{t('Czujniki')}</h3>
         <ul className="divide-y">
           {sensors.map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -126,9 +133,9 @@ export default function AdminView({ sensors, onChanged }: Props) {
                 value={s.status}
                 onChange={(e) => void run(() => setSensorStatus(s.id, e.target.value as SensorStatus), onChanged)}
               >
-                {(Object.keys(STATUS_LABEL) as SensorStatus[]).map((st) => (
+                {SENSOR_STATUSES.map((st) => (
                   <option key={st} value={st}>
-                    {STATUS_LABEL[st]}
+                    {sensorStatusLabel(st)}
                   </option>
                 ))}
               </select>
@@ -138,7 +145,7 @@ export default function AdminView({ sensors, onChanged }: Props) {
       </section>
 
       <section className={section}>
-        <h3 className="mb-3 font-medium">Użytkownicy i role</h3>
+        <h3 className="mb-3 font-medium">{t('Użytkownicy i role')}</h3>
         <ul className="divide-y">
           {users.map((u) => (
             <li key={u.id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -164,16 +171,16 @@ export default function AdminView({ sensors, onChanged }: Props) {
       </section>
 
       <section className={section}>
-        <h3 className="mb-3 font-medium">Wydarzenia miejskie</h3>
+        <h3 className="mb-3 font-medium">{t('Wydarzenia miejskie')}</h3>
         <form onSubmit={submitEvent} className="mb-4 grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">{field('Nazwa wydarzenia', 'title')}</div>
-          {field('Początek', 'start', 'datetime-local')}
-          {field('Koniec', 'end', 'datetime-local')}
-          {field('Szerokość geograficzna', 'lat', 'number')}
-          {field('Długość geograficzna', 'lng', 'number')}
+          <div className="sm:col-span-2">{field(t('Nazwa wydarzenia'), 'title')}</div>
+          {field(t('Początek'), 'start', 'datetime-local')}
+          {field(t('Koniec'), 'end', 'datetime-local')}
+          {field(t('Szerokość geograficzna'), 'lat', 'number')}
+          {field(t('Długość geograficzna'), 'lng', 'number')}
           <div className="flex gap-2 sm:col-span-2">
             <button type="submit" className="whitespace-nowrap rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
-              {editingId === null ? 'Dodaj wydarzenie' : 'Zapisz zmiany'}
+              {editingId === null ? t('Dodaj wydarzenie') : t('Zapisz zmiany')}
             </button>
             {editingId !== null && (
               <button
@@ -184,14 +191,14 @@ export default function AdminView({ sensors, onChanged }: Props) {
                 }}
                 className="whitespace-nowrap rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50"
               >
-                Anuluj
+                {t('Anuluj')}
               </button>
             )}
           </div>
         </form>
 
         <ul className="divide-y">
-          {events.length === 0 && <li className="py-2 text-sm text-slate-500">Brak wydarzeń.</li>}
+          {events.length === 0 && <li className="py-2 text-sm text-slate-500">{t('Brak wydarzeń.')}</li>}
           {events.map((ev) => (
             <li key={ev.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0">
@@ -200,16 +207,16 @@ export default function AdminView({ sensors, onChanged }: Props) {
               </span>
               <span className="flex gap-2">
                 <button type="button" onClick={() => startEdit(ev)} className="whitespace-nowrap rounded border border-slate-300 px-3 py-1 hover:bg-slate-50">
-                  Edytuj
+                  {t('Edytuj')}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm(`Usunąć wydarzenie „${ev.title}”?`)) void run(() => deleteEvent(ev.id), () => { load(); onChanged(); });
+                    if (window.confirm(t('Usunąć wydarzenie „{title}”?', { title: ev.title }))) void run(() => deleteEvent(ev.id), () => { load(); onChanged(); });
                   }}
                   className="whitespace-nowrap rounded border border-red-300 px-3 py-1 text-red-700 hover:bg-red-50"
                 >
-                  Usuń
+                  {t('Usuń')}
                 </button>
               </span>
             </li>
