@@ -7,7 +7,9 @@
     "start": "node dist/main",
     "start:dev": "nest start --watch",
     "import:osm": "node dist/scripts/import-osm.js",
-    "test": "nest build && node --test $(find dist -name '*.test.js')"
+    "test": "nest build && node --test $(find dist -name '*.test.js')",
+    "test:int": "node --test --test-concurrency=1 $(find dist -name '*.int-test.js')",
+    "seed:test-roads": "node dist/integration/seed-test-roads.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",
