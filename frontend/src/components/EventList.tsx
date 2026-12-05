@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import type { CityEvent } from '../api';
+import { useI18n } from '../i18n';
 import { formatRange } from '../lib/time';
 
 type Props = { events: CityEvent[]; selectedId: number | null; onSelect: (id: number) => void };
 
 export default function EventList({ events, selectedId, onSelect }: Props) {
+  const { t } = useI18n();
   // po wybraniu wydarzenia (np. kliknięciem strefy na mapie) przewijamy panel do jego karty
   useEffect(() => {
     if (selectedId !== null) {
@@ -13,7 +15,7 @@ export default function EventList({ events, selectedId, onSelect }: Props) {
   }, [selectedId]);
 
   if (events.length === 0) {
-    return <p className="text-sm text-slate-500">Brak trwających i zaplanowanych wydarzeń.</p>;
+    return <p className="text-sm text-slate-500">{t('Brak trwających i zaplanowanych wydarzeń.')}</p>;
   }
 
   // trwające na górze, potem wg czasu rozpoczęcia
@@ -38,7 +40,7 @@ export default function EventList({ events, selectedId, onSelect }: Props) {
                   e.active ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {e.active ? 'trwa' : 'zaplanowane'}
+                {e.active ? t('trwa') : t('zaplanowane')}
               </span>
             </div>
             <p className="mt-2 whitespace-nowrap text-sm text-slate-500">{formatRange(e.startTime, e.endTime)}</p>

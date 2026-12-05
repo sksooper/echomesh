@@ -1,12 +1,14 @@
 import type { MyReport } from '../api';
-import { NOISE_TYPE_LABEL, reportState } from '../lib/reports';
+import { useI18n } from '../i18n';
+import { noiseTypeLabel, reportState } from '../lib/reports';
 import { timeAgo } from '../lib/time';
 
 type Props = { reports: MyReport[]; onFocus: (lat: number, lng: number) => void };
 
 export default function MyReportsList({ reports, onFocus }: Props) {
+  const { t } = useI18n();
   if (reports.length === 0) {
-    return <p className="text-sm text-slate-500">Nie masz jeszcze zgłoszeń. Użyj przycisku „Zgłoś hałas” nad mapą.</p>;
+    return <p className="text-sm text-slate-500">{t('Nie masz jeszcze zgłoszeń. Użyj przycisku „Zgłoś hałas” nad mapą.')}</p>;
   }
 
   return (
@@ -26,7 +28,7 @@ export default function MyReportsList({ reports, onFocus }: Props) {
               </div>
               <p className="mt-2 line-clamp-3 text-sm">{r.message}</p>
               <p className="mt-1 text-xs text-slate-500">
-                {r.noiseType ? (NOISE_TYPE_LABEL[r.noiseType] ?? r.noiseType) : 'Typ nieokreślony'}
+                {noiseTypeLabel(r.noiseType)}
                 {r.eventTitle ? ` · „${r.eventTitle}”` : ''}
               </p>
             </button>

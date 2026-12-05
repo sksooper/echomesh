@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ApiError, ModerationItem, reviewReport } from '../api';
-import { NOISE_TYPE_LABEL } from '../lib/reports';
+import { noiseTypeLabel } from '../lib/reports';
 import { timeAgo } from '../lib/time';
 
 type Props = {
@@ -46,7 +46,7 @@ export default function ModerationQueue({ items, onChanged, onFocus }: Props) {
 
             <div className="mt-2 flex flex-wrap gap-1 text-xs">
               <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-slate-700">
-                {r.noiseType ? (NOISE_TYPE_LABEL[r.noiseType] ?? r.noiseType) : 'Typ nieokreślony'}
+                {noiseTypeLabel(r.noiseType)}
               </span>
               {r.setting && (
                 <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-slate-700">

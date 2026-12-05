@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AlertItem, CityEvent, QuietRoute, Sensor } from '../api';
+import { t, useI18n } from '../i18n';
+import { formatDb } from '../lib/format';
 import { renderHeat } from '../lib/heatmap';
 import { noiseBand } from '../lib/noise';
 import { isSameRoute } from '../lib/route';
@@ -14,6 +16,8 @@ export type MapFocus = LatLngPoint & { n: number };
 export type Layers = { sensors: boolean; heat: boolean; events: boolean; reports: boolean };
 
 const WROCLAW: L.LatLngTuple = [51.1079, 17.0385];
+// Podpis licencji OpenStreetMap w aktualnym języku (wymagany przez warunki korzystania z kafelków)
+const attribution = () => `© ${t('autorzy')} <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>`;
 const TOOLTIP = { direction: 'top' as const, offset: [0, -10] as L.PointTuple };
 
 function sensorIcon(color: string, stale: boolean, selected: boolean) {
@@ -28,7 +32,7 @@ function sensorIcon(color: string, stale: boolean, selected: boolean) {
 // Treść podpowiedzi budujemy jako element DOM (textContent) — nazwa czujnika nie jest interpretowana jako HTML
 function tooltip(s: Sensor) {
   const el = document.createElement('div');
-  const level = s.dbLevel !== null ? `${s.dbLevel.toFixed(1)} dB` : 'brak danych';
+  const level = s.dbLevel !== null ? formatDb(s.dbLevel) : t('brak danych');
   el.textContent = `${s.name}: ${level} · ${timeAgo(s.lastReadingAt)}`;
   return el;
 }
@@ -45,7 +49,7 @@ const EVENT_UPCOMING: L.CircleMarkerOptions = {
 
 function eventTooltip(e: CityEvent) {
   const el = document.createElement('div');
-  el.textContent = `${e.title} · ${e.active ? 'trwa' : 'zaplanowane'} · ${formatRange(e.startTime, e.endTime)}`;
+  el.textContent = `${e.title} · ${e.active ? t('trwa') : t('zaplanowane')} · ${formatRange(e.startTime, e.endTime)}`;
   return el;
 }
 
@@ -87,8 +91,11 @@ export default function NoiseMap({
   routeTo,
   route,
 }: Props) {
+  // język w zależnościach efektów: po jego zmianie podpowiedzi na mapie budują się od nowa
+  const { lang } = useI18n();
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const attributionRef = useRef('');
   const groupRef = useRef<L.LayerGroup | null>(null);
   const heatRef = useRef<L.ImageOverlay | null>(null);
   const eventGroupRef = useRef<L.LayerGroup | null>(null);
@@ -113,10 +120,8 @@ export default function NoiseMap({
   // 1) jednorazowa inicjalizacja mapy
   useEffect(() => {
     const map = L.map(el.current!, { center: WROCLAW, zoom: 13 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© autorzy <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+    // podpis licencji dodajemy osobno (efekt niżej), żeby zmieniał się razem z językiem
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
     groupRef.current = L.layerGroup().addTo(map);
     eventGroupRef.current = L.layerGroup().addTo(map);
     reportGroupRef.current = L.layerGroup().addTo(map);
@@ -136,11 +141,21 @@ export default function NoiseMap({
       reportGroupRef.current = null;
       routeLayerRef.current = null;
       reportsKey.current = '';
+      attributionRef.current = '';
       reportMarkerRef.current = null;
       eventsKey.current = ''; // po ponownym zamontowaniu (React StrictMode) strefy muszą się narysować na nowo
       markers.current.clear();
     };
   }, []);
+
+  // 1b) podpis licencji OpenStreetMap w aktualnym języku
+  useEffect(() => {
+    const control = mapRef.current?.attributionControl;
+    if (!control) return;
+    if (attributionRef.current) control.removeAttribution(attributionRef.current);
+    attributionRef.current = attribution();
+    control.addAttribution(attributionRef.current);
+  }, [lang]);
 
   // 2) przy każdej zmianie danych aktualizujemy znaczniki, zamiast budować mapę od nowa
   useEffect(() => {
@@ -177,7 +192,7 @@ export default function NoiseMap({
         markers.current.delete(id);
       }
     }
-  }, [sensors, selectedId]);
+  }, [sensors, selectedId, lang]);
 
   // 3) termiczna mapa hałasu: obraz rysowany z modelu IDW i nakładany na mapę (ImageOverlay)
   useEffect(() => {
@@ -210,7 +225,7 @@ export default function NoiseMap({
   useEffect(() => {
     const group = eventGroupRef.current;
     if (!group) return;
-    const key = events.map((e) => `${e.id}|${e.title}|${e.active}|${e.lat}|${e.lng}|${e.radiusM}|${e.id === selectedEventId}`).join(';');
+    const key = lang + events.map((e) => `${e.id}|${e.title}|${e.active}|${e.lat}|${e.lng}|${e.radiusM}|${e.id === selectedEventId}`).join(';');
     if (key === eventsKey.current) return;
     eventsKey.current = key;
 
@@ -224,7 +239,7 @@ export default function NoiseMap({
         })
         .addTo(group);
     }
-  }, [events, selectedEventId]);
+  }, [events, selectedEventId, lang]);
 
   // 4c) przełącznik warstwy wydarzeń
   useEffect(() => {
@@ -290,7 +305,7 @@ export default function NoiseMap({
   useEffect(() => {
     const group = reportGroupRef.current;
     if (!group) return;
-    const key = reportAlerts.map((a) => `${a.id}|${a.lat}|${a.lng}|${a.description}`).join(';');
+    const key = lang + reportAlerts.map((a) => `${a.id}|${a.lat}|${a.lng}|${a.description}`).join(';');
     if (key === reportsKey.current) return;
     reportsKey.current = key;
 
@@ -305,7 +320,7 @@ export default function NoiseMap({
         .bindTooltip(tip, TOOLTIP)
         .addTo(group);
     }
-  }, [reportAlerts]);
+  }, [reportAlerts, lang]);
 
   // 7c) przełącznik warstwy zgłoszeń
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { HEAT_STOPS } from '../lib/heatmap';
 import type { Layers } from './NoiseMap';
 
@@ -11,11 +12,12 @@ const GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(
 ).join(', ')})`;
 
 export default function MapOverlay({ layers, onChange }: Props) {
+  const { t } = useI18n();
   const toggles: { key: keyof Layers; label: string }[] = [
-    { key: 'sensors', label: 'Czujniki' },
-    { key: 'heat', label: 'Mapa termiczna' },
-    { key: 'events', label: 'Wydarzenia' },
-    { key: 'reports', label: 'Zgłoszenia' },
+    { key: 'sensors', label: t('Czujniki') },
+    { key: 'heat', label: t('Mapa termiczna') },
+    { key: 'events', label: t('Wydarzenia') },
+    { key: 'reports', label: t('Zgłoszenia') },
   ];
 
   return (
@@ -34,7 +36,7 @@ export default function MapOverlay({ layers, onChange }: Props) {
       </div>
 
       <div className="absolute bottom-6 left-3 z-10 w-56 rounded-lg bg-white/95 p-3 text-xs text-slate-600 shadow">
-        <div className="mb-1 whitespace-nowrap font-medium text-slate-800">Poziom hałasu</div>
+        <div className="mb-1 whitespace-nowrap font-medium text-slate-800">{t('Poziom hałasu')}</div>
         <div className="h-2.5 rounded" style={{ background: GRADIENT }} />
         <div className="mt-1 flex justify-between whitespace-nowrap">
           {HEAT_STOPS.map((s) => (
@@ -44,19 +46,19 @@ export default function MapOverlay({ layers, onChange }: Props) {
         </div>
         <div className="mt-2 flex items-center gap-2 whitespace-nowrap">
           <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
-          brak świeżych danych
+          {t('brak świeżych danych')}
         </div>
         <div className="mt-1 flex items-center gap-2 whitespace-nowrap">
           <span className="h-2.5 w-2.5 rounded-full border-2 border-violet-600 bg-violet-100" />
-          trwające wydarzenie
+          {t('trwające wydarzenie')}
         </div>
         <div className="mt-1 flex items-center gap-2 whitespace-nowrap">
           <span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-slate-500" />
-          zaplanowane wydarzenie
+          {t('zaplanowane wydarzenie')}
         </div>
         <div className="mt-1 flex items-center gap-2 whitespace-nowrap">
           <span className="h-2.5 w-2.5 rounded-sm border-2 border-white bg-pink-600 ring-1 ring-pink-600" />
-          zgłoszenie mieszkańca
+          {t('zgłoszenie mieszkańca')}
         </div>
       </div>
     </>
