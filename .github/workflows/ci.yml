@@ -1,0 +1,49 @@
+# Ciągła integracja (CI): GitHub uruchamia te zadania automatycznie przy każdym pushu na main i przy każdym pull requeście.
+# Wynik widać w zakładce "Actions" repozytorium i jako ✓ / ✗ przy commicie.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # przycisk "Run workflow" w zakładce Actions — ręczne uruchomienie
+
+# Nowy push na tę samą gałąź anuluje poprzedni, jeszcze trwający przebieg (oszczędza minuty GitHub Actions)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — build and unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20 # ta sama wersja co w obrazie Dockera (node:20-alpine)
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci # instalacja dokładnie wersji z package-lock.json
+      - run: npm run build
+      - run: npm test
+
+  frontend:
+    name: Frontend — type check and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build # tsc --noEmit (typy) + vite build (paczka produkcyjna)
+
