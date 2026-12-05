@@ -32,7 +32,7 @@ jobs:
       - run: npm test
 
   frontend:
-    name: Frontend — type check and build
+    name: Frontend — translations, type check and build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,6 +45,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run check:i18n # każdy tekst interfejsu ma tłumaczenie EN i UA
       - run: npm run build # tsc --noEmit (typy) + vite build (paczka produkcyjna)
 
   integration:
