@@ -1,5 +1,7 @@
 # EchoMesh
 
+[![CI](https://github.com/sksooper/echomesh/actions/workflows/ci.yml/badge.svg)](https://github.com/sksooper/echomesh/actions/workflows/ci.yml)
+
 Chmurowa platforma do inteligentnego monitoringu hałasu miejskiego i zdarzeń akustycznych (Wrocław).
 
 Projekt studencki budowany od zera, krok po kroku — każda zmiana ma osobny commit.
@@ -10,7 +12,7 @@ Projekt studencki budowany od zera, krok po kroku — każda zmiana ma osobny co
 - Frontend: React + Vite + TypeScript + Tailwind CSS
 - Backend: NestJS (TypeScript), sterownik `pg`
 - Baza: PostgreSQL 16 + PostGIS + pgRouting
-- Infrastruktura: Docker Compose
+- Infrastruktura: Docker Compose, GitHub Actions (CI)
 
 ## Uruchomienie
 ```bash
@@ -144,8 +146,12 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - Na froncie: zakładka **Trasa** — punkty A i B wskazuje się kliknięciem na mapie, wynik (dystans, czas) widać w panelu, a niebieska linia na mapie.
 - Ograniczenia v1: tylko pieszo; punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
 
-## Testy jednostkowe (backend)
-- `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg i zapytanie Overpass (pliki `*.test.ts` obok kodu).
+## Testy i CI
+- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
+- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`) i sieci dróg. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
+- **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`).
+- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — type check and build* (sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
+- Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
 
 ## Ciche trasy
 - **`POST /routes/quiet`**: `{ "mode": "walk", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (pola poza `from`/`to` opcjonalne; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = bez limitu). Zwraca `quiet` (cicha trasa) i `direct` (najkrótsza do porównania); każda ma `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
@@ -169,6 +175,8 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 | Dane na żywo (symulator) | `.\scripts\simulate.ps1` (w drugim oknie PowerShell) |
 | Test dymny całego systemu | `.\scripts\smoke-test.ps1` (z zgłoszeniem i moderacją: `-WithChat`) |
 | Testy jednostkowe backendu | `docker compose exec backend npm test` |
+| Testy integracyjne API | `docker compose exec backend npm run test:int` |
+| Wynik CI | zakładka **Actions** na GitHubie (lub ✓ / ✗ przy commicie) |
 | Stan kontenerów / logi | `docker compose ps` / `docker compose logs -f backend` |
 | Zmiana `.env` | `docker compose up -d --force-recreate backend` |
 | Zmiana zależności | `docker compose up -d --build -V backend` (lub `frontend`) |
