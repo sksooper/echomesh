@@ -4,7 +4,7 @@ Chmurowa platforma do inteligentnego monitoringu hałasu miejskiego i zdarzeń a
 
 Projekt studencki budowany od zera, krok po kroku — każda zmiana ma osobny commit.
 
-**Status:** wersja v1 (MVP) w budowie.
+**Status:** wersja v1 (MVP) gotowa — trwa rozwój wersji v2 (final).
 
 ## Stack
 - Frontend: React + Vite + TypeScript + Tailwind CSS
@@ -160,3 +160,18 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - **Analityka:** karty KPI dla wybranego zakresu (6 h – 7 dni), wykres średnich godzinowych (Recharts; wszystkie czujniki lub jeden — wtedy linia średnia i maksymalna) z zaznaczonym progiem alertu 75 dB oraz przycisk **Eksport CSV**.
 - **Administracja:** zmiana statusu czujnika (aktywny / nieaktywny / serwis; nieaktywny nie przyjmuje pomiarów), lista użytkowników ze zmianą roli (nie można zmienić własnej roli, więc zawsze zostaje co najmniej jeden administrator) oraz baza wydarzeń miejskich (dodawanie, edycja, usuwanie — wydarzenia od razu pojawiają się na mapie).
 - Uprawnienia egzekwuje backend (`@Roles`), a widoki w interfejsie tylko go odzwierciedlają.
+
+## Komendy: uruchomienie, testy, diagnostyka
+| Sytuacja | Komenda |
+|---|---|
+| Pierwsze uruchomienie | `Copy-Item .env.example .env` (w `.env`: `SEED_DEMO_USERS=true`), potem `docker compose up -d --build` |
+| Import dróg dla tras (raz) | `docker compose exec backend npm run import:osm` |
+| Dane na żywo (symulator) | `.\scripts\simulate.ps1` (w drugim oknie PowerShell) |
+| Test dymny całego systemu | `.\scripts\smoke-test.ps1` (z zgłoszeniem i moderacją: `-WithChat`) |
+| Testy jednostkowe backendu | `docker compose exec backend npm test` |
+| Stan kontenerów / logi | `docker compose ps` / `docker compose logs -f backend` |
+| Zmiana `.env` | `docker compose up -d --force-recreate backend` |
+| Zmiana zależności | `docker compose up -d --build -V backend` (lub `frontend`) |
+| Pełny reset bazy (kasuje dane i drogi!) | `docker compose down -v`, potem `up -d` i ponownie `import:osm` |
+| Zajrzeć do bazy | `docker compose exec db psql -U echomesh -d echomesh -c "\dt"` |
+
