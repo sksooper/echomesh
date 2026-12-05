@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ApiError, quietRoute, QuietRoute, SensitivityLevel } from '../api';
+import { t, tk, useI18n } from '../i18n';
 import type { LatLngPoint } from './NoiseMap';
 import RouteComparison from './RouteComparison';
 
@@ -16,9 +17,9 @@ type Props = {
 };
 
 const SENSITIVITY_OPTIONS: { value: SensitivityLevel; label: string }[] = [
-  { value: 'low', label: 'Niska' },
-  { value: 'medium', label: 'Średnia' },
-  { value: 'high', label: 'Wysoka' },
+  { value: 'low', label: tk('Niska') },
+  { value: 'medium', label: tk('Średnia') },
+  { value: 'high', label: tk('Wysoka') },
 ];
 
 // Limit objazdu: o ile cicha trasa może być dłuższa od najkrótszej (null = bez limitu)
@@ -26,24 +27,26 @@ const DETOUR_OPTIONS: { value: number | null; label: string }[] = [
   { value: 0.25, label: '+25%' },
   { value: 0.5, label: '+50%' },
   { value: 1, label: '+100%' },
-  { value: null, label: 'bez limitu' },
+  { value: null, label: tk('bez limitu') },
 ];
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 400) return 'Jeden z punktów jest zbyt daleko od dróg. Wskaż miejsce bliżej ulic lub ścieżek.';
-    if (err.status === 404) return 'Nie znaleziono trasy pieszej między tymi punktami.';
-    if (err.status === 503) return 'Dane o drogach nie zostały jeszcze zaimportowane.';
+    if (err.status === 400) return t('Jeden z punktów jest zbyt daleko od dróg. Wskaż miejsce bliżej ulic lub ścieżek.');
+    if (err.status === 404) return t('Nie znaleziono trasy pieszej między tymi punktami.');
+    if (err.status === 503) return t('Dane o drogach nie zostały jeszcze zaimportowane.');
   }
-  return 'Nie udało się wyznaczyć trasy. Spróbuj ponownie.';
+  return t('Nie udało się wyznaczyć trasy. Spróbuj ponownie.');
 }
 
-const label = (p: LatLngPoint | null) => (p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : 'nie wybrano');
+const label = (p: LatLngPoint | null) => (p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : t('nie wybrano'));
 
 /** Planowanie trasy: punkty A i B wskazuje się na mapie; wynik (dystans, czas) pokazujemy tutaj, a linię na mapie. */
 export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear }: Props) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // trzymamy błąd, a nie tekst — komunikat tłumaczy się przy wyświetlaniu (także po zmianie języka)
+  const [error, setError] = useState<unknown>(null);
   // domyślnie średnia wrażliwość i limit objazdu +50%
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>('medium');
   const [maxDetour, setMaxDetour] = useState<number | null>(0.5);
@@ -56,7 +59,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
       onRoute(await quietRoute(from, to, sensitivity, maxDetour));
     } catch (e) {
       onRoute(null);
-      setError(errorText(e));
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -73,7 +76,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
         onClick={() => onPick(target)}
         className="whitespace-nowrap rounded border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50"
       >
-        {value ? 'Zmień' : 'Wskaż na mapie'}
+        {value ? t('Zmień') : t('Wskaż na mapie')}
       </button>
     </div>
   );
@@ -81,15 +84,15 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
   return (
     <div className="space-y-4">
       <div>
-        <div className="text-xs font-medium text-slate-500">Sposób poruszania się</div>
-        <div className="mt-1 inline-block whitespace-nowrap rounded bg-slate-900 px-3 py-1 text-sm font-medium text-white">Pieszo</div>
+        <div className="text-xs font-medium text-slate-500">{t('Sposób poruszania się')}</div>
+        <div className="mt-1 inline-block whitespace-nowrap rounded bg-slate-900 px-3 py-1 text-sm font-medium text-white">{t('Pieszo')}</div>
       </div>
 
-      {point('Start (A)', from, 'from')}
-      {point('Cel (B)', to, 'to')}
+      {point(t('Start (A)'), from, 'from')}
+      {point(t('Cel (B)'), to, 'to')}
 
       <div>
-        <div className="text-xs font-medium text-slate-500">Wrażliwość na hałas</div>
+        <div className="text-xs font-medium text-slate-500">{t('Wrażliwość na hałas')}</div>
         <div className="mt-1 flex gap-1">
           {SENSITIVITY_OPTIONS.map((o) => (
             <button
@@ -101,14 +104,14 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
                 sensitivity === o.value ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 hover:bg-slate-50'
               }`}
             >
-              {o.label}
+              {t(o.label)}
             </button>
           ))}
         </div>
       </div>
 
       <label className="block">
-        <span className="text-xs font-medium text-slate-500">Maksymalny objazd</span>
+        <span className="text-xs font-medium text-slate-500">{t('Maksymalny objazd')}</span>
         <select
           value={maxDetour === null ? 'none' : String(maxDetour)}
           onChange={(e) => setMaxDetour(e.target.value === 'none' ? null : Number(e.target.value))}
@@ -116,7 +119,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
         >
           {DETOUR_OPTIONS.map((o) => (
             <option key={String(o.value)} value={o.value === null ? 'none' : String(o.value)}>
-              {o.label}
+              {t(o.label)}
             </option>
           ))}
         </select>
@@ -129,7 +132,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
           disabled={!from || !to || busy}
           className="flex-1 whitespace-nowrap rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
         >
-          {busy ? 'Liczę…' : 'Wyznacz trasę'}
+          {busy ? t('Liczę…') : t('Wyznacz trasę')}
         </button>
         {(from || to || route) && (
           <button
@@ -140,12 +143,12 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
             }}
             className="whitespace-nowrap rounded border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50"
           >
-            Wyczyść
+            {t('Wyczyść')}
           </button>
         )}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error !== null && <p className="text-sm text-red-600">{errorText(error)}</p>}
 
       {route && <RouteComparison route={route} />}
     </div>
