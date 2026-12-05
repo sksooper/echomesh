@@ -150,7 +150,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
 - **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`) i sieci dróg. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
 - **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`).
-- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — type check and build* (sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
+- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
 - Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
 
 ## Ciche trasy
@@ -167,6 +167,13 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - **Administracja:** zmiana statusu czujnika (aktywny / nieaktywny / serwis; nieaktywny nie przyjmuje pomiarów), lista użytkowników ze zmianą roli (nie można zmienić własnej roli, więc zawsze zostaje co najmniej jeden administrator) oraz baza wydarzeń miejskich (dodawanie, edycja, usuwanie — wydarzenia od razu pojawiają się na mapie).
 - Uprawnienia egzekwuje backend (`@Roles`), a widoki w interfejsie tylko go odzwierciedlają.
 
+## Języki i motyw
+- **Trzy języki interfejsu: polski (domyślny), angielski i ukraiński.** Przełącznik PL / EN / UA jest w nagłówku i na ekranie logowania; zmiana działa od razu, bez przeładowania strony, a wybór zapamiętuje przeglądarka (`localStorage`). Tłumaczone są wszystkie teksty interfejsu, formaty dat i liczb (`61,5 dB` / `61.5 dB`), podpis licencji mapy, a także język rozpoznawania i czytania mowy w czacie.
+- **Jak to działa (`frontend/src/i18n/`):** własna, mała implementacja bez bibliotek. Kluczem tłumaczenia jest tekst polski: w kodzie `t('Wyloguj')`, a słowniki `locales/en.json` i `locales/uk.json` mapują go na inne języki (brak wpisu = tekst polski). Wstawki w nawiasach klamrowych: `t('Moderacja ({n})', { n: 3 })`; `tx()` pozwala wstawić do zdania element React (np. pogrubienie), a `tk()` oznacza klucz w stałych, tłumaczony dopiero przy wyświetlaniu.
+- **Kontrola tłumaczeń:** `npm run check:i18n` (skrypt `frontend/scripts/check-i18n.mjs`, także w CI) zbiera z kodu wszystkie klucze i sprawdza, czy każdy ma tłumaczenie EN i UA z tymi samymi wstawkami `{…}`; brak tłumaczenia zatrzymuje CI.
+- **Jasny i ciemny motyw:** przycisk ze słońcem / księżycem obok przełącznika języka. Przy pierwszej wizycie motyw wynika z ustawień systemu, potem z wyboru użytkownika. Ciemny motyw nie wymagał zmian w komponentach: kolory Tailwinda są czytane ze zmiennych CSS, które w ciemnym motywie mają odwróconą skalę (`tailwind.config.js`); kafelki mapy OSM są odwracane filtrem CSS, a znaczniki, strefy i mapa termiczna zachowują prawdziwe kolory.
+- Komunikaty pochodzące z backendu (opisy alertów, odpowiedzi chatbota) są na razie po polsku.
+
 ## Komendy: uruchomienie, testy, diagnostyka
 | Sytuacja | Komenda |
 |---|---|
@@ -176,6 +183,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 | Test dymny całego systemu | `.\scripts\smoke-test.ps1` (z zgłoszeniem i moderacją: `-WithChat`) |
 | Testy jednostkowe backendu | `docker compose exec backend npm test` |
 | Testy integracyjne API | `docker compose exec backend npm run test:int` |
+| Kontrola tłumaczeń | `docker compose exec frontend npm run check:i18n` |
 | Wynik CI | zakładka **Actions** na GitHubie (lub ✓ / ✗ przy commicie) |
 | Stan kontenerów / logi | `docker compose ps` / `docker compose logs -f backend` |
 | Zmiana `.env` | `docker compose up -d --force-recreate backend` |
