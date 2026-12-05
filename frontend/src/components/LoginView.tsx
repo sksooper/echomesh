@@ -15,6 +15,7 @@ const DEMO_ACCOUNTS = [
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Nieprawidłowy e-mail lub hasło.';
+    if (error.status === 429) return 'Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za kilka minut.';
     if (error.status === 409) return 'Konto z tym adresem e-mail już istnieje.';
     if (error.status === 400) return 'Sprawdź dane: poprawny e-mail i hasło (min. 8 znaków).';
   }
