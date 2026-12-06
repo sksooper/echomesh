@@ -23,9 +23,9 @@ describe('zapytanie Overpass', () => {
     assert.ok(query.trim().endsWith('out geom;'));
   });
 
-  it('obejmuje drogi dla pieszych, pomija autostrady, a ścieżki rowerowe tylko z pozwoleniem dla pieszych', () => {
+  it('obejmuje drogi dla pieszych i wszystkie drogi rowerowe, pomija autostrady', () => {
     assert.ok(query.includes('footway'));
     assert.ok(!query.includes('motorway'));
-    assert.ok(query.includes('"highway"="cycleway"]["foot"~'));
+    assert.ok(query.includes('way["highway"="cycleway"]'));
   });
 });

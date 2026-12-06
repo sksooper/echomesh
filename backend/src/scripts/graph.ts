@@ -1,3 +1,4 @@
+import { classifyWay, WayAccess } from './bike';
 import type { OverpassWay } from './overpass';
 
 export interface Vertex {
@@ -6,8 +7,8 @@ export interface Vertex {
   lat: number;
 }
 
-/** Odcinek drogi między dwoma sąsiednimi węzłami OSM. */
-export interface Edge {
+/** Odcinek drogi między dwoma sąsiednimi węzłami OSM (z dostępem dla pieszych / rowerów — z tagów drogi). */
+export interface Edge extends WayAccess {
   wayId: number;
   source: number;
   target: number;
@@ -35,6 +36,7 @@ export function buildGraph(ways: OverpassWay[]): Graph {
 
   for (const way of ways) {
     const highway = way.tags?.highway ?? 'unknown';
+    const access = classifyWay(way.tags); // kierunek rowerów odnosi się do kolejności węzłów, czyli source -> target
     for (let i = 0; i < way.nodes.length - 1; i++) {
       const a = way.nodes[i];
       const b = way.nodes[i + 1];
@@ -49,7 +51,7 @@ export function buildGraph(ways: OverpassWay[]): Graph {
       if (seen.has(key)) continue;
       seen.add(key);
 
-      edges.push({ wayId: way.id, source: a, target: b, highway, lng1: pa.lon, lat1: pa.lat, lng2: pb.lon, lat2: pb.lat });
+      edges.push({ wayId: way.id, source: a, target: b, highway, lng1: pa.lon, lat1: pa.lat, lng2: pb.lon, lat2: pb.lat, ...access });
     }
   }
   return { vertices: [...vertices.values()], edges };

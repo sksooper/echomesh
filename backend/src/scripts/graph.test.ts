@@ -33,6 +33,12 @@ describe('graf dróg z danych OSM', () => {
     assert.equal(edge.lng2, 17.002);
   });
 
+  it('krawędź dostaje dostęp z tagów drogi; kierunek roweru = kolejność węzłów (source -> target)', () => {
+    const oneway: OverpassWay = { ...way(1, [1, 2]), tags: { highway: 'residential', oneway: 'yes' } };
+    const [edge] = buildGraph([oneway]).edges;
+    assert.deepEqual([edge.source, edge.target, edge.foot, edge.bikeForward, edge.bikeBackward], [1, 2, true, true, false]);
+  });
+
   it('pusta lista dróg daje pusty graf', () => {
     assert.deepEqual(buildGraph([]), { vertices: [], edges: [] });
   });

@@ -1,8 +1,11 @@
 /*
- * Klient Overpass API (OpenStreetMap): pobiera drogi i ścieżki, po których można chodzić pieszo, z zadanego obszaru.
+ * Klient Overpass API (OpenStreetMap): pobiera z zadanego obszaru drogi i ścieżki dla pieszych oraz drogi rowerowe.
+ * Kto może z nich korzystać (pieszo / rowerem, w którą stronę) rozstrzyga potem classifyWay() w bike.ts.
  * Overpass to publiczny, darmowy serwis — uprzejmie ograniczamy się do jednego zapytania na import
  * i ponawiamy próbę (z przerwą), gdy serwer jest zajęty.
  */
+
+import { WALKABLE_HIGHWAYS } from './bike';
 
 export interface BBox {
   south: number;
@@ -36,16 +39,12 @@ export function parseBBox(text: string): BBox {
   return { south, west, north, east };
 }
 
-// Typy dróg dostępne dla pieszych (autostrady i drogi ekspresowe pomijamy)
-const WALKABLE = [
-  'footway', 'path', 'pedestrian', 'steps', 'living_street', 'residential', 'service', 'unclassified',
-  'tertiary', 'tertiary_link', 'secondary', 'secondary_link', 'primary', 'primary_link', 'track', 'road',
-].join('|');
+const WALKABLE = WALKABLE_HIGHWAYS.join('|');
 
 /**
  * Zapytanie Overpass QL:
  *  - drogi z listy WALKABLE, bez zakazu wstępu pieszym (foot=no) i bez dróg prywatnych,
- *  - ścieżki rowerowe tylko tam, gdzie piesi mają wyraźne pozwolenie,
+ *  - wszystkie drogi rowerowe (piesi mogą z nich korzystać tylko z wyraźnym pozwoleniem — sprawdza classifyWay),
  *  - "out geom" zwraca dla każdej drogi listę węzłów i ich współrzędne.
  */
 export function buildQuery(bbox: BBox, timeoutSeconds = 180): string {
@@ -54,7 +53,7 @@ export function buildQuery(bbox: BBox, timeoutSeconds = 180): string {
     `[out:json][timeout:${timeoutSeconds}];`,
     '(',
     `  way["highway"~"^(${WALKABLE})$"]["foot"!~"^(no|private)$"]["access"!~"^(private|no)$"]["service"!~"^(driveway|parking_aisle)$"]${area};`,
-    `  way["highway"="cycleway"]["foot"~"^(yes|designated|permissive)$"]${area};`,
+    `  way["highway"="cycleway"]["access"!~"^(private|no)$"]${area};`,
     ');',
     'out geom;',
   ].join('\n');

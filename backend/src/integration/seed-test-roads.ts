@@ -17,11 +17,13 @@ SELECT ${BASE_ID} + r * 100 + c,
        ST_SetSRID(ST_MakePoint(17.0250 + c * 0.0020, 51.1040 + r * 0.0010), 4326)  -- (długość, szerokość)
 FROM generate_series(0, 8) AS r, generate_series(0, 8) AS c;
 
--- Krawędzie: do sąsiada w prawo (ta sama kolumna + 1, o ile nie ostatnia kolumna) i do sąsiada wyżej (wiersz + 1)
-INSERT INTO road_edges (osm_way_id, source, target, highway, length_m, geom)
-SELECT 0, a.id, b.id, 'footway',
+-- Krawędzie: do sąsiada w prawo (ta sama kolumna + 1, o ile nie ostatnia kolumna) i do sąsiada wyżej (wiersz + 1).
+-- Ulice osiedlowe: pieszo i rowerem w obie strony.
+INSERT INTO road_edges (osm_way_id, source, target, highway, length_m, geom, foot, bike_forward, bike_backward, bike_factor)
+SELECT 0, a.id, b.id, 'residential',
        ST_Length(ST_MakeLine(a.geom, b.geom)::geography),
-       ST_MakeLine(a.geom, b.geom)
+       ST_MakeLine(a.geom, b.geom),
+       true, true, true, 1.2
 FROM road_vertices a
 JOIN road_vertices b ON (b.id = a.id + 1 AND (a.id - ${BASE_ID}) % 100 < 8) OR b.id = a.id + 100
 WHERE a.id >= ${BASE_ID} AND b.id >= ${BASE_ID};

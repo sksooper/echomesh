@@ -1,5 +1,5 @@
 /*
- * Import sieci dróg pieszych z OpenStreetMap do PostgreSQL (graf dla pgRouting).
+ * Import sieci dróg (pieszych i rowerowych) z OpenStreetMap do PostgreSQL (graf dla pgRouting).
  * Uruchomienie (w działającym kontenerze backendu):  docker compose exec backend npm run import:osm
  * Import jest idempotentny: przy ponownym uruchomieniu stare dane są zastępowane nowymi.
  */
@@ -33,13 +33,14 @@ async function insertVertices(client: Client, vertices: Vertex[]) {
 async function insertEdges(client: Client, edges: Edge[]) {
   for (const batch of chunks(edges, BATCH)) {
     await client.query(
-      `INSERT INTO road_edges (osm_way_id, source, target, highway, length_m, geom)
-       SELECT way_id, source, target, highway, ST_Length(g::geography), g
+      `INSERT INTO road_edges (osm_way_id, source, target, highway, length_m, geom, foot, bike_forward, bike_backward, bike_factor)
+       SELECT way_id, source, target, highway, ST_Length(g::geography), g, foot, bike_forward, bike_backward, bike_factor
        FROM (
-         SELECT way_id, source, target, highway,
+         SELECT way_id, source, target, highway, foot, bike_forward, bike_backward, bike_factor,
                 ST_SetSRID(ST_MakeLine(ST_MakePoint(lng1, lat1), ST_MakePoint(lng2, lat2)), 4326) AS g
-         FROM unnest($1::bigint[], $2::bigint[], $3::bigint[], $4::text[], $5::float8[], $6::float8[], $7::float8[], $8::float8[])
-              AS t(way_id, source, target, highway, lng1, lat1, lng2, lat2)
+         FROM unnest($1::bigint[], $2::bigint[], $3::bigint[], $4::text[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
+                     $9::boolean[], $10::boolean[], $11::boolean[], $12::float8[])
+              AS t(way_id, source, target, highway, lng1, lat1, lng2, lat2, foot, bike_forward, bike_backward, bike_factor)
        ) s`,
       [
         batch.map((e) => e.wayId),
@@ -50,6 +51,10 @@ async function insertEdges(client: Client, edges: Edge[]) {
         batch.map((e) => e.lat1),
         batch.map((e) => e.lng2),
         batch.map((e) => e.lat2),
+        batch.map((e) => e.foot),
+        batch.map((e) => e.bikeForward),
+        batch.map((e) => e.bikeBackward),
+        batch.map((e) => e.bikeFactor),
       ],
     );
   }
@@ -68,7 +73,9 @@ async function main() {
   if (ways.length === 0) throw new Error('Overpass nie zwrócił żadnych dróg — sprawdź OSM_BBOX.');
 
   const graph = buildGraph(ways);
-  console.log(`Graf: ${graph.vertices.length} wierzchołków, ${graph.edges.length} krawędzi`);
+  const bikeEdges = graph.edges.filter((e) => e.bikeForward || e.bikeBackward).length;
+  const footEdges = graph.edges.filter((e) => e.foot).length;
+  console.log(`Graf: ${graph.vertices.length} wierzchołków, ${graph.edges.length} krawędzi (pieszo: ${footEdges}, rowerem: ${bikeEdges})`);
 
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const client = await pool.connect();
