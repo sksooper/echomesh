@@ -1,4 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { Lang } from '../i18n/i18n';
+import { ReqLang } from '../i18n/lang.decorator';
 import { ListAlertsQuery } from './alerts.dto';
 import { AlertsService } from './alerts.service';
 
@@ -6,9 +8,9 @@ import { AlertsService } from './alerts.service';
 export class AlertsController {
   constructor(private alerts: AlertsService) {}
 
-  // GET /alerts?hours=24&minDb=75&sensorId=2&limit=50
+  // GET /alerts?hours=24&minDb=75&sensorId=2&limit=50 — opisy alertów w języku z nagłówka Accept-Language
   @Get()
-  list(@Query() query: ListAlertsQuery) {
-    return this.alerts.findAll(query);
+  list(@Query() query: ListAlertsQuery, @ReqLang() lang: Lang) {
+    return this.alerts.findAll(query, lang);
   }
 }

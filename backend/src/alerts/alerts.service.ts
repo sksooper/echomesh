@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { CityEventsService } from '../city-events/city-events.service';
+import { describeReportAlert } from '../chatbot/labels';
+import { CityEventsService, EVENT_RADIUS_M } from '../city-events/city-events.service';
 import { DbService, QueryFn } from '../db/db.service';
+import { formatDecimal, Lang, tr } from '../i18n/i18n';
 import { SensorsService } from '../sensors/sensors.service';
 import { ListAlertsQuery } from './alerts.dto';
 
@@ -19,9 +21,20 @@ export interface AlertItem {
   createdAt: Date;
 }
 
+/** Wiersz z bazy: alert + dane potrzebne do opisu w języku klienta. */
+type AlertRow = AlertItem & { noiseType: string | null; eventTitle: string | null };
+
 // Próg alertu i minimalny odstęp między alertami tego samego czujnika (ochrona przed zalewem alertów)
 const THRESHOLD_DB = Number(process.env.ALERT_THRESHOLD_DB ?? 75);
 const COOLDOWN_SECONDS = Number(process.env.ALERT_COOLDOWN_SECONDS ?? 60);
+
+/** "Przekroczono próg 75 dB: 92,0 dB (w pobliżu trwa wydarzenie: Koncert na Rynku)" w wybranym języku. */
+export function describeMeasurementAlert(lang: Lang, level: number | null, eventTitle: string | null): string {
+  const params = { threshold: THRESHOLD_DB, level: level === null ? '—' : formatDecimal(lang, level) };
+  return eventTitle
+    ? tr(lang, 'Przekroczono próg {threshold} dB: {level} dB (w pobliżu trwa wydarzenie: {event})', { ...params, event: eventTitle })
+    : tr(lang, 'Przekroczono próg {threshold} dB: {level} dB', params);
+}
 
 @Injectable()
 export class AlertsService {
@@ -31,8 +44,12 @@ export class AlertsService {
     private events: CityEventsService,
   ) {}
 
-  /** Strumień zdarzeń: najnowsze alerty z opcjonalnymi filtrami. */
-  findAll(q: ListAlertsQuery): Promise<AlertItem[]> {
+  /**
+   * Strumień zdarzeń: najnowsze alerty z opcjonalnymi filtrami.
+   * Opis alertu budujemy przy odczycie w języku klienta — z poziomu hałasu, wydarzenia, które trwało wtedy
+   * w pobliżu czujnika, albo typu hałasu ze zgłoszenia. Kolumna `description` w bazie zostaje (po polsku) jako zapis historyczny.
+   */
+  async findAll(q: ListAlertsQuery, lang: Lang = 'pl'): Promise<AlertItem[]> {
     // Warunki budujemy dynamicznie, ale WARTOŚCI zawsze trafiają do params ($1, $2…) — nigdy do tekstu SQL.
     const params: unknown[] = [q.hours ?? 24];
     const where = [`a.created_at > now() - make_interval(hours => $1::int)`];
@@ -49,9 +66,11 @@ export class AlertsService {
       params.push(q.source);
       where.push(`a.source = $${params.length}`);
     }
+    params.push(EVENT_RADIUS_M);
+    const radius = `$${params.length}`;
     params.push(q.limit ?? 50);
 
-    return this.db.query<AlertItem>(
+    const rows = await this.db.query<AlertRow>(
       `SELECT a.id,
               a.sensor_id  AS "sensorId",
               s.name       AS "sensorName",
@@ -61,14 +80,33 @@ export class AlertsService {
               a.report_id  AS "reportId",
               COALESCE(ST_Y(a.location), ST_Y(s.location)) AS lat,
               COALESCE(ST_X(a.location), ST_X(s.location)) AS lng,
-              a.created_at AS "createdAt"
+              a.created_at AS "createdAt",
+              r.analysis->>'noiseType' AS "noiseType",
+              ev.title AS "eventTitle"
        FROM alerts a
        LEFT JOIN sensors s ON s.id = a.sensor_id
+       LEFT JOIN chat_reports r ON r.id = a.report_id
+       -- wydarzenie, które trwało w chwili alertu w strefie wokół czujnika (to samo, co sprawdza checkNorms)
+       LEFT JOIN LATERAL (
+         SELECT e.title FROM city_events e
+         WHERE a.source = 'measurement'
+           AND e.start_time <= a.created_at AND e.end_time >= a.created_at
+           AND ST_DWithin(e.geometry::geography, s.location::geography, ${radius})
+         ORDER BY ST_Distance(e.geometry::geography, s.location::geography)
+         LIMIT 1
+       ) ev ON true
        WHERE ${where.join(' AND ')}
        ORDER BY a.created_at DESC
        LIMIT $${params.length}`,
       params,
     );
+    return rows.map(({ noiseType, eventTitle, ...alert }) => ({
+      ...alert,
+      description:
+        alert.source === 'report'
+          ? describeReportAlert(lang, noiseType)
+          : describeMeasurementAlert(lang, alert.level, eventTitle),
+    }));
   }
 
   /**
@@ -82,7 +120,8 @@ export class AlertsService {
     // Kontekst: czy w pobliżu czujnika trwa wydarzenie (np. koncert)? Wtedy hałas jest "wytłumaczony".
     const sensor = await this.sensors.findOne(sensorId);
     const event = sensor ? await this.events.findActiveNear(sensor.lat, sensor.lng) : null;
-    const suffix = event ? ` (w pobliżu trwa wydarzenie: ${event.title})` : '';
+    // opis zapisany w bazie (po polsku) — przy odczycie API buduje go na nowo w języku klienta
+    const description = describeMeasurementAlert('pl', level, event?.title ?? null);
 
     const rows = await this.db.query(
       `INSERT INTO alerts (sensor_id, level, description, source)
@@ -94,7 +133,7 @@ export class AlertsService {
            AND created_at > now() - make_interval(secs => $4::float8)
        )
        RETURNING id`,
-      [sensorId, level, `Przekroczono próg ${THRESHOLD_DB} dB: ${level.toFixed(1)} dB${suffix}`, COOLDOWN_SECONDS],
+      [sensorId, level, description, COOLDOWN_SECONDS],
     );
     return rows.length > 0;
   }
