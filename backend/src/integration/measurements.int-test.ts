@@ -52,6 +52,15 @@ describe('Czujniki, pomiary i alerty', () => {
     assert.ok(alert, 'brak alertu dla czujnika 2');
   });
 
+  it('opis alertu przychodzi w języku z nagłówka Accept-Language', async () => {
+    const en = await api('GET', '/alerts?sensorId=2&hours=1', { token: t.resident, lang: 'en' });
+    const uk = await api('GET', '/alerts?sensorId=2&hours=1', { token: t.resident, lang: 'uk' });
+    const pl = await api('GET', '/alerts?sensorId=2&hours=1', { token: t.resident });
+    assert.match(en.body[0].description, /^Threshold of \d+ dB exceeded: /);
+    assert.match(uk.body[0].description, /^Перевищено поріг \d+ dB: /);
+    assert.match(pl.body[0].description, /^Przekroczono próg \d+ dB: /); // bez nagłówka = polski
+  });
+
   it('filtry strumienia alertów są walidowane (hours > 168 -> 400)', async () => {
     assert.equal((await api('GET', '/alerts?hours=1000', { token: t.resident })).status, 400);
     assert.equal((await api('GET', '/alerts?source=cokolwiek', { token: t.resident })).status, 400);

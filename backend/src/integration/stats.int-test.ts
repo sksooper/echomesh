@@ -39,6 +39,12 @@ describe('Analityka', () => {
     assert.ok(header.startsWith('Godzina (UTC);Czujnik;'), `nieoczekiwany nagłówek: ${header}`);
   });
 
+  it('nagłówki CSV w języku z Accept-Language', async () => {
+    const res = await api('GET', '/stats/export?hours=24', { token: t.analyst, lang: 'en' });
+    const header = res.text.replace(/^\uFEFF/, '').split(/\r?\n/)[0];
+    assert.ok(header.startsWith('Hour (UTC);Sensor;'), `nieoczekiwany nagłówek: ${header}`);
+  });
+
   it('zakres godzin jest walidowany -> 400', async () => {
     assert.equal((await api('GET', '/stats/kpi?hours=0', { token: t.analyst })).status, 400);
   });

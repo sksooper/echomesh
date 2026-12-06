@@ -126,6 +126,23 @@ describe('Chatbot i moderacja', () => {
     }
   });
 
+  it('odpowiedź i porady chatbota w języku interfejsu; opis alertu ze zgłoszenia też', async () => {
+    const res = await api('POST', '/chat/report', {
+      token: reporter.token,
+      lang: 'uk',
+      body: { message: 'Bardzo głośna muzyka za ścianą', ...QUIET_PLACE },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.status, 'incident');
+    assert.match(res.body.reply, /^Дякую!/);
+    assert.ok(res.body.tips.length > 0 && res.body.tips.every((tip: string) => /[А-Яа-яІіЇїЄє]/.test(tip)), 'porady po ukraińsku');
+
+    await api('PATCH', `/chat/reports/${res.body.id}/review`, { token: t.analyst, body: { decision: 'approved' } });
+    const alerts = await api('GET', '/alerts?source=report&hours=1&limit=200', { token: t.resident, lang: 'en' });
+    const alert = alerts.body.find((a: { reportId: number }) => a.reportId === res.body.id);
+    assert.equal(alert?.description, "Resident's report: loud music");
+  });
+
   it('nieznane zgłoszenie -> 404, zła decyzja -> 400, za krótka wiadomość -> 400', async () => {
     assert.equal((await api('PATCH', '/chat/reports/99999999/review', { token: t.analyst, body: { decision: 'approved' } })).status, 404);
     assert.equal((await api('PATCH', '/chat/reports/1/review', { token: t.analyst, body: { decision: 'może' } })).status, 400);

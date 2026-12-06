@@ -16,14 +16,18 @@ export interface ApiResponse<T = any> {
   headers: Headers;
 }
 
-/** Jedno wywołanie API. Nie rzuca wyjątków przy kodach 4xx/5xx — testy sprawdzają kod odpowiedzi same. */
+/**
+ * Jedno wywołanie API. Nie rzuca wyjątków przy kodach 4xx/5xx — testy sprawdzają kod odpowiedzi same.
+ * `lang` ustawia nagłówek Accept-Language (pl / en / uk), tak jak robi to frontend.
+ */
 export async function api<T = any>(
   method: string,
   path: string,
-  opts: { token?: string; body?: unknown } = {},
+  opts: { token?: string; body?: unknown; lang?: string } = {},
 ): Promise<ApiResponse<T>> {
   const headers: Record<string, string> = {};
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  if (opts.lang) headers['Accept-Language'] = opts.lang;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
   const res = await fetch(`${API_URL}${path}`, {
