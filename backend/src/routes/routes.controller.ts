@@ -14,11 +14,11 @@ export class RoutesController {
     return this.routes.walk(dto.from, dto.to);
   }
 
-  // Cicha trasa + najkrótsza do porównania. Brak maxDetour = domyślny limit +50%, null = bez limitu objazdu.
+  // Cicha trasa + najkrótsza do porównania, pieszo albo rowerem. Brak maxDetour = domyślny limit +50%, null = bez limitu.
   @Post('quiet')
   @HttpCode(200)
   quiet(@Body() dto: QuietRouteDto) {
     const maxDetour = dto.maxDetour === undefined ? DEFAULT_MAX_DETOUR : dto.maxDetour;
-    return this.routes.quiet(dto.from, dto.to, dto.sensitivity ?? DEFAULT_SENSITIVITY, maxDetour);
+    return this.routes.quiet(dto.from, dto.to, dto.sensitivity ?? DEFAULT_SENSITIVITY, maxDetour, dto.mode ?? 'walk');
   }
 }

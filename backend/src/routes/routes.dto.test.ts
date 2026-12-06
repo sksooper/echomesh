@@ -41,8 +41,12 @@ describe('QuietRouteDto', () => {
     assert.ok((await errorsFor(QuietRouteDto, {})).length > 0);
   });
 
+  it('tryb rowerowy jest dozwolony', async () => {
+    assert.equal((await errorsFor(QuietRouteDto, { from: point, to: point, mode: 'bike' })).length, 0);
+  });
+
   it('nieznany tryb, wrażliwość lub limit spoza zakresu są błędem', async () => {
-    assert.ok((await errorsFor(QuietRouteDto, { from: point, to: point, mode: 'bike' })).length > 0);
+    assert.ok((await errorsFor(QuietRouteDto, { from: point, to: point, mode: 'car' })).length > 0);
     assert.ok((await errorsFor(QuietRouteDto, { from: point, to: point, sensitivity: 'extreme' })).length > 0);
     assert.ok((await errorsFor(QuietRouteDto, { from: point, to: point, maxDetour: -1 })).length > 0);
     assert.ok((await errorsFor(QuietRouteDto, { from: point, to: point, maxDetour: 99 })).length > 0);

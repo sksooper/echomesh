@@ -7,6 +7,13 @@
 
 export type SensitivityLevel = 'low' | 'medium' | 'high';
 
+/** Sposób poruszania się: pieszo albo rowerem (inne drogi, kierunki ulic jednokierunkowych i prędkość). */
+export type TravelMode = 'walk' | 'bike';
+export const TRAVEL_MODES: TravelMode[] = ['walk', 'bike'];
+
+/** Średnia prędkość do szacowania czasu (m/min): pieszo 5 km/h, rowerem po mieście 15 km/h. */
+export const SPEED_M_PER_MIN: Record<TravelMode, number> = { walk: 5_000 / 60, bike: 15_000 / 60 };
+
 /** Współczynnik kary za hałas: im większy, tym mocniej trasa omija głośne ulice. */
 export const SENSITIVITY: Record<SensitivityLevel, number> = { low: 1, medium: 2.5, high: 6 };
 
@@ -18,18 +25,21 @@ export const DEFAULT_MAX_DETOUR = 0.5;
 export const BACKGROUND_DB = 50;
 
 /**
- * Koszt przejścia krawędzi dla algorytmu Dijkstry (fragment SQL; kolumny length_m i db z tabeli route_edges):
+ * Koszt przejścia krawędzi dla algorytmu Dijkstry (fragment SQL; kolumna kosztu bazowego i db z tabeli route_edges):
  *
- *   koszt = długość × (1 + wrażliwość × ((dB − 50) / 10)²)
+ *   koszt = koszt_bazowy × (1 + wrażliwość × ((dB − 50) / 10)²)
+ *
+ * Koszt bazowy pieszo = długość, rowerem = długość × wygoda drogi; −1 oznacza "tędy nie wolno" (np. rowerem pod prąd
+ * ulicy jednokierunkowej) — pgRouting pomija takie krawędzie, więc −1 musi zostać −1 także po doliczeniu kary.
  *
  * Przy 55 dB ulica jest ~1,25× droższa niż przy tle, przy 75 dB ~7,25× (dla wrażliwości 1) — kwadrat sprawia,
  * że kara rośnie szybko tylko dla naprawdę głośnych miejsc. GREATEST(…, 0): cichsze niż tło nie dostaje bonusu.
  * Wstawiamy do SQL wyłącznie liczbę z własnych obliczeń (sprawdzoną poniżej), nigdy tekst od użytkownika.
  */
-export function edgeCostSql(sensitivity: number): string {
+export function edgeCostSql(sensitivity: number, column: 'cost' | 'reverse_cost' = 'cost'): string {
   if (!Number.isFinite(sensitivity) || sensitivity < 0) throw new Error(`Niepoprawna wrażliwość: ${sensitivity}`);
-  if (sensitivity === 0) return 'length_m'; // bez kary = zwykła najkrótsza trasa
-  return `length_m * (1 + ${sensitivity} * power(GREATEST(db - ${BACKGROUND_DB}, 0) / 10, 2))`;
+  if (sensitivity === 0) return column; // bez kary = zwykła najkrótsza (najwygodniejsza) trasa
+  return `CASE WHEN ${column} < 0 THEN -1 ELSE ${column} * (1 + ${sensitivity} * power(GREATEST(db - ${BACKGROUND_DB}, 0) / 10, 2)) END`;
 }
 
 /** Czy trasa cicha mieści się w limicie objazdu względem najkrótszej? `maxDetour` = 0.5 oznacza +50%; null = bez limitu. */

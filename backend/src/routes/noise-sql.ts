@@ -33,17 +33,21 @@ const distanceSql = (lat1: string, lng1: string, lat2: string, lng2: string) =>
  */
 export const CREATE_ROUTE_EDGES_SQL = `
 CREATE TEMP TABLE route_edges (
-  id       BIGINT PRIMARY KEY,
-  source   BIGINT NOT NULL,
-  target   BIGINT NOT NULL,
-  length_m DOUBLE PRECISION NOT NULL,
-  db       DOUBLE PRECISION NOT NULL
+  id           BIGINT PRIMARY KEY,
+  source       BIGINT NOT NULL,
+  target       BIGINT NOT NULL,
+  length_m     DOUBLE PRECISION NOT NULL,
+  cost         DOUBLE PRECISION NOT NULL,  -- koszt bazowy source -> target (−1 = nie wolno)
+  reverse_cost DOUBLE PRECISION NOT NULL,  -- koszt bazowy target -> source (−1 = nie wolno)
+  db           DOUBLE PRECISION NOT NULL
 ) ON COMMIT DROP
 `;
 
 /**
  * Wypełnia route_edges. Parametry: $1 = ile minut odczyt czujnika jest "świeży", $2 = promień strefy wydarzenia (m),
- * $3..$6 = prostokąt (west, south, east, north).
+ * $3..$6 = prostokąt (west, south, east, north), $7 = sposób poruszania się ('walk' / 'bike').
+ * Pieszo: tylko odcinki z foot, koszt = długość w obie strony. Rowerem: odcinki z dostępem dla roweru,
+ * koszt = długość × wygoda drogi, a w zakazanym kierunku (ulica jednokierunkowa) −1.
  */
 export const FILL_ROUTE_EDGES_SQL = `
 WITH live AS (
@@ -65,10 +69,15 @@ ev AS (
 mid AS (
   -- krawędzie z prostokąta i punkt w ich połowie
   SELECT e.id, e.source, e.target, e.length_m,
+         CASE WHEN $7::text = 'bike' THEN (CASE WHEN e.bike_forward  THEN e.length_m * e.bike_factor ELSE -1 END)
+              ELSE e.length_m END AS cost,
+         CASE WHEN $7::text = 'bike' THEN (CASE WHEN e.bike_backward THEN e.length_m * e.bike_factor ELSE -1 END)
+              ELSE e.length_m END AS reverse_cost,
          ST_Y(ST_LineInterpolatePoint(e.geom, 0.5)) AS lat,
          ST_X(ST_LineInterpolatePoint(e.geom, 0.5)) AS lng
   FROM road_edges e
   WHERE e.geom && ST_MakeEnvelope($3::float8, $4::float8, $5::float8, $6::float8, 4326)
+    AND (CASE WHEN $7::text = 'bike' THEN e.bike_forward OR e.bike_backward ELSE e.foot END)
 ),
 dist AS (
   SELECT m.id, l.db,
@@ -85,8 +94,8 @@ boost AS (
   FROM mid m CROSS JOIN ev v
   GROUP BY m.id
 )
-INSERT INTO route_edges (id, source, target, length_m, db)
-SELECT m.id, m.source, m.target, m.length_m,
+INSERT INTO route_edges (id, source, target, length_m, cost, reverse_cost, db)
+SELECT m.id, m.source, m.target, m.length_m, m.cost, m.reverse_cost,
        ${BACKGROUND_DB}
          + (COALESCE(idw.idw_db, ${BACKGROUND_DB}) - ${BACKGROUND_DB})
            * GREATEST(0, 1 - COALESCE(idw.nearest, ${MAX_INFLUENCE_M}) / ${MAX_INFLUENCE_M}.0)

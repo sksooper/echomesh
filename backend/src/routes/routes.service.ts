@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { EVENT_RADIUS_M } from '../city-events/city-events.service';
 import { DbService, QueryFn } from '../db/db.service';
 import { FILL_ROUTE_EDGES_SQL, CREATE_ROUTE_EDGES_SQL } from './noise-sql';
-import { chooseQuietRoute, edgeCostSql, SENSITIVITY, SensitivityLevel } from './quiet';
+import { ROADS_UPGRADE_SQL } from '../scripts/roads-schema';
+import { chooseQuietRoute, edgeCostSql, SENSITIVITY, SensitivityLevel, SPEED_M_PER_MIN, TravelMode } from './quiet';
 
 export interface LatLng {
   lat: number;
@@ -28,7 +29,7 @@ export interface RouteLeg {
 
 /** Wynik zapytania o cichą trasę: wariant cichy i najkrótszy do porównania. */
 export interface QuietRoute {
-  mode: 'walk';
+  mode: TravelMode;
   sensitivity: SensitivityLevel;
   /** Wrażliwość użyta ostatecznie (0 = limit objazdu nie pozwolił na żadną cichszą trasę, pokazujemy najkrótszą). */
   sensitivityUsed: number;
@@ -47,7 +48,6 @@ interface PathResult {
   maxDb: number | null;
 }
 
-const WALK_SPEED_M_PER_MIN = 5_000 / 60; // 5 km/h
 const STALE_MINUTES = Number(process.env.STALE_MINUTES ?? 60); // jak długo odczyt czujnika jest "świeży"
 const MAX_SNAP_M = 500; // dalej niż 500 m od najbliższej drogi punkt uznajemy za "poza siecią dróg"
 
@@ -66,19 +66,33 @@ function haversineM(a: LatLng, b: LatLng): number {
 }
 
 @Injectable()
-export class RoutesService {
+export class RoutesService implements OnModuleInit {
+  private readonly log = new Logger(RoutesService.name);
+
   constructor(private db: DbService) {}
+
+  /**
+   * Przy starcie dopisujemy do tabeli dróg kolumny dostępu (pieszo / rowerem), jeśli baza pochodzi sprzed v2.
+   * Dzięki temu trasy piesze działają od razu po aktualizacji kodu, a rowerowe — po ponownym `npm run import:osm`.
+   */
+  async onModuleInit() {
+    try {
+      await this.db.query(ROADS_UPGRADE_SQL);
+    } catch (e) {
+      this.log.warn(`Nie udało się uzupełnić kolumn tabeli dróg: ${(e as Error).message}`);
+    }
+  }
 
   /** Najkrótsza trasa piesza po sieci dróg OSM (algorytm Dijkstry z pgRouting). */
   async walk(from: LatLng, to: LatLng): Promise<WalkRoute> {
     try {
-      const start = await this.snap(from);
-      const end = await this.snap(to);
+      const start = await this.snap(from, 'walk');
+      const end = await this.snap(to, 'walk');
 
       // Ten sam wierzchołek: nie ma czego liczyć
       if (start.id === end.id) {
         const distanceM = haversineM(from, to);
-        return { coordinates: [[from.lat, from.lng], [to.lat, to.lng]], distanceM: Math.round(distanceM), durationMin: this.minutes(distanceM) };
+        return { coordinates: [[from.lat, from.lng], [to.lat, to.lng]], distanceM: Math.round(distanceM), durationMin: this.minutes(distanceM, 'walk') };
       }
 
       // pgr_dijkstra(zapytanie_o_krawędzie, start, cel, czy_skierowany). Graf jest nieskierowany (piesi idą w obie strony),
@@ -99,7 +113,7 @@ export class RoutesService {
       return {
         coordinates: [[from.lat, from.lng], ...rows.map((r): [number, number] => [r.lat, r.lng]), [to.lat, to.lng]],
         distanceM: Math.round(distanceM),
-        durationMin: this.minutes(distanceM),
+        durationMin: this.minutes(distanceM, 'walk'),
       };
     } catch (e) {
       // 42P01 = undefined_table: import dróg jeszcze nie został wykonany
@@ -109,15 +123,22 @@ export class RoutesService {
   }
 
   /**
-   * Cicha trasa piesza: liczy model hałasu dla krawędzi w okolicy, a potem Dijkstrę z kosztem
-   * długość × (1 + wrażliwość × ((dB − 50)/10)²). Zwraca też najkrótszą trasę do porównania.
+   * Cicha trasa pieszo lub rowerem: liczy model hałasu dla krawędzi w okolicy, a potem Dijkstrę z kosztem
+   * koszt_bazowy × (1 + wrażliwość × ((dB − 50)/10)²). Zwraca też najkrótszą trasę do porównania
+   * (rowerem: "najkrótszą" w sensie kosztu bazowego, czyli z preferencją dróg rowerowych i bez jazdy pod prąd).
    * Gdy cicha trasa jest dłuższa niż pozwala limit objazdu, wrażliwość jest zmniejszana o połowę (do 5 razy);
    * jeśli to nie pomaga — zostaje najkrótsza trasa.
    */
-  async quiet(from: LatLng, to: LatLng, sensitivity: SensitivityLevel, maxDetour: number | null): Promise<QuietRoute> {
+  async quiet(
+    from: LatLng,
+    to: LatLng,
+    sensitivity: SensitivityLevel,
+    maxDetour: number | null,
+    mode: TravelMode = 'walk',
+  ): Promise<QuietRoute> {
     try {
-      const start = await this.snap(from);
-      const end = await this.snap(to);
+      const start = await this.snap(from, mode);
+      const end = await this.snap(to, mode);
 
       // Ten sam wierzchołek: trasa zerowej długości, obie wersje identyczne
       if (start.id === end.id) {
@@ -125,53 +146,57 @@ export class RoutesService {
         const leg: RouteLeg = {
           coordinates: [[from.lat, from.lng], [to.lat, to.lng]],
           distanceM: Math.round(distanceM),
-          durationMin: this.minutes(distanceM),
+          durationMin: this.minutes(distanceM, mode),
           avgDb: null,
           maxDb: null,
         };
-        return { mode: 'walk', sensitivity, sensitivityUsed: SENSITIVITY[sensitivity], maxDetour, detourLimited: false, quiet: leg, direct: leg };
+        return { mode, sensitivity, sensitivityUsed: SENSITIVITY[sensitivity], maxDetour, detourLimited: false, quiet: leg, direct: leg };
       }
 
       const box = this.bbox(from, to);
       // Transakcja, bo tabela tymczasowa route_edges istnieje tylko w jednym połączeniu z bazą
       return await this.db.transaction(async (query) => {
         await query(CREATE_ROUTE_EDGES_SQL);
-        await query(FILL_ROUTE_EDGES_SQL, [STALE_MINUTES, EVENT_RADIUS_M, box.west, box.south, box.east, box.north]);
+        await query(FILL_ROUTE_EDGES_SQL, [STALE_MINUTES, EVENT_RADIUS_M, box.west, box.south, box.east, box.north, mode]);
 
-        const direct = await this.path(query, start.id, end.id, edgeCostSql(0));
+        const direct = await this.path(query, start.id, end.id, 0);
         const choice = await chooseQuietRoute(SENSITIVITY[sensitivity], direct.pathM, maxDetour, (s) =>
-          this.path(query, start.id, end.id, edgeCostSql(s)),
+          this.path(query, start.id, end.id, s),
         );
         const quiet = choice.route ?? direct;
 
         return {
-          mode: 'walk' as const,
+          mode,
           sensitivity,
           sensitivityUsed: choice.sensitivity,
           maxDetour,
           detourLimited: choice.limited,
-          quiet: this.toLeg(quiet, from, to, start, end),
-          direct: this.toLeg(direct, from, to, start, end),
+          quiet: this.toLeg(quiet, from, to, start, end, mode),
+          direct: this.toLeg(direct, from, to, start, end, mode),
         };
       });
     } catch (e) {
-      if ((e as { code?: string }).code === '42P01') throw this.notImported();
+      if ((e as { code?: string }).code === '42P01') throw this.notImported(mode);
       throw e;
     }
   }
 
   /** Dijkstra z podanym kosztem (fragment SQL) po tabeli route_edges; liczy też długość i hałas na trasie. */
-  private async path(query: QueryFn, startId: number, endId: number, costSql: string): Promise<PathResult> {
-    const edgesSql = `SELECT id, source, target, ${costSql} AS cost, ${costSql} AS reverse_cost FROM route_edges`;
+  private async path(query: QueryFn, startId: number, endId: number, sensitivity: number): Promise<PathResult> {
+    // Graf skierowany: koszt "tam" (cost) i "z powrotem" (reverse_cost) mogą się różnić — rowerem po ulicy
+    // jednokierunkowej jeden z nich to −1 (zakaz). Pieszo oba są równe, więc wynik jest jak w grafie nieskierowanym.
+    const edgesSql =
+      `SELECT id, source, target, ${edgeCostSql(sensitivity, 'cost')} AS cost, ` +
+      `${edgeCostSql(sensitivity, 'reverse_cost')} AS reverse_cost FROM route_edges`;
     const rows = await query<{ lat: number; lng: number; lengthM: number | null; db: number | null }>(
       `SELECT ST_Y(v.geom) AS lat, ST_X(v.geom) AS lng, r.length_m AS "lengthM", r.db
-       FROM pgr_dijkstra($1::text, $2::bigint, $3::bigint, false) d
+       FROM pgr_dijkstra($1::text, $2::bigint, $3::bigint, true) d
        JOIN road_vertices v ON v.id = d.node
        LEFT JOIN route_edges r ON r.id = d.edge  -- ostatni wierzchołek nie ma krawędzi wychodzącej (edge = -1)
        ORDER BY d.path_seq`,
       [edgesSql, startId, endId],
     );
-    if (rows.length === 0) throw new NotFoundException('No walking route found between these points');
+    if (rows.length === 0) throw new NotFoundException('No route found between these points');
 
     let pathM = 0;
     let weighted = 0;
@@ -191,28 +216,33 @@ export class RoutesService {
   }
 
   /** Doklejamy punkty wskazane przez użytkownika (mogą leżeć kilkadziesiąt metrów od drogi) i liczymy dystans oraz czas. */
-  private toLeg(path: PathResult, from: LatLng, to: LatLng, start: Snapped, end: Snapped): RouteLeg {
+  private toLeg(path: PathResult, from: LatLng, to: LatLng, start: Snapped, end: Snapped, mode: TravelMode): RouteLeg {
     const distanceM = path.pathM + start.dist + end.dist;
     return {
       coordinates: [[from.lat, from.lng], ...path.coordinates, [to.lat, to.lng]],
       distanceM: Math.round(distanceM),
-      durationMin: this.minutes(distanceM),
+      durationMin: this.minutes(distanceM, mode),
       avgDb: path.avgDb,
       maxDb: path.maxDb,
     };
   }
 
-  /** Najbliższy wierzchołek grafu (indeks GIST + operator <->). Odrzuca punkty zbyt odległe od dróg. */
-  private async snap(point: LatLng): Promise<Snapped> {
+  /**
+   * Najbliższy wierzchołek grafu (indeks GIST + operator <->), z którego da się wyruszyć danym sposobem —
+   * np. rowerem nie zaczynamy na schodach ani na chodniku bez zgody na rowery. Odrzuca punkty zbyt odległe od dróg.
+   */
+  private async snap(point: LatLng, mode: TravelMode): Promise<Snapped> {
+    const allowed = mode === 'bike' ? 'e.bike_forward OR e.bike_backward' : 'e.foot';
     const [row] = await this.db.query<Snapped>(
       `SELECT v.id::float8 AS id,
               ST_Distance(v.geom::geography, ST_SetSRID(ST_MakePoint($1::float8, $2::float8), 4326)::geography) AS dist
        FROM road_vertices v
+       WHERE EXISTS (SELECT 1 FROM road_edges e WHERE (e.source = v.id OR e.target = v.id) AND (${allowed}))
        ORDER BY v.geom <-> ST_SetSRID(ST_MakePoint($1::float8, $2::float8), 4326)
        LIMIT 1`,
       [point.lng, point.lat], // ST_MakePoint(długość, szerokość)
     );
-    if (!row) throw this.notImported();
+    if (!row) throw this.notImported(mode);
     if (row.dist > MAX_SNAP_M) throw new BadRequestException('Point is too far from the road network');
     return row;
   }
@@ -236,15 +266,20 @@ export class RoutesService {
     const { west, south, east, north } = this.bbox(a, b);
     return (
       `SELECT id, source, target, length_m AS cost, length_m AS reverse_cost FROM road_edges ` +
-      `WHERE geom && ST_MakeEnvelope(${west.toFixed(6)}, ${south.toFixed(6)}, ${east.toFixed(6)}, ${north.toFixed(6)}, 4326)`
+      `WHERE foot AND geom && ST_MakeEnvelope(${west.toFixed(6)}, ${south.toFixed(6)}, ${east.toFixed(6)}, ${north.toFixed(6)}, 4326)`
     );
   }
 
-  private minutes(distanceM: number): number {
-    return Math.max(1, Math.round(distanceM / WALK_SPEED_M_PER_MIN));
+  private minutes(distanceM: number, mode: TravelMode): number {
+    return Math.max(1, Math.round(distanceM / SPEED_M_PER_MIN[mode]));
   }
 
-  private notImported() {
-    return new ServiceUnavailableException('Road network is not imported yet (run: npm run import:osm)');
+  /** 503: brak sieci dróg; rowerem także wtedy, gdy baza pochodzi sprzed v2 (brak dróg rowerowych do ponownego importu). */
+  private notImported(mode: TravelMode = 'walk') {
+    return new ServiceUnavailableException(
+      mode === 'bike'
+        ? 'Bike network is not imported yet (run: npm run import:osm again)'
+        : 'Road network is not imported yet (run: npm run import:osm)',
+    );
   }
 }

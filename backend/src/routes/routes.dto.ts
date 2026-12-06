@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsNumber, IsObject, IsOptional, Max, Min, ValidateNested } from 'class-validator';
-import type { SensitivityLevel } from './quiet';
+import type { SensitivityLevel, TravelMode } from './quiet';
 
 export class PointDto {
   @IsNumber() @Min(-90) @Max(90)
@@ -23,12 +23,13 @@ export class WalkRouteDto {
 
 /**
  * POST /routes/quiet:
- * { "mode": "walk", "from": {...}, "to": {...}, "sensitivity": "medium", "maxDetour": 0.5 }
- * Pola opcjonalne: sensitivity (domyślnie "medium"), maxDetour (domyślnie 0.5 = +50%; null = bez limitu), mode (na razie tylko "walk").
+ * { "mode": "bike", "from": {...}, "to": {...}, "sensitivity": "medium", "maxDetour": 0.5 }
+ * Pola opcjonalne: sensitivity (domyślnie "medium"), maxDetour (domyślnie 0.5 = +50%; null = bez limitu),
+ * mode: "walk" (domyślnie) albo "bike".
  */
 export class QuietRouteDto {
-  @IsOptional() @IsIn(['walk'])
-  mode?: 'walk';
+  @IsOptional() @IsIn(['walk', 'bike'])
+  mode?: TravelMode;
 
   @IsObject() @ValidateNested() @Type(() => PointDto)
   from: PointDto;

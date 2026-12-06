@@ -1,5 +1,5 @@
 /*
- * Testy integracyjne tras: prawdziwe zapytania pgRouting (pgr_dijkstra) i model hałasu w SQL.
+ * Testy integracyjne tras (pieszo i rowerem): prawdziwe zapytania pgRouting (pgr_dijkstra) i model hałasu w SQL.
  * Wymagają sieci dróg: lokalnie z `npm run import:osm`, w CI ze sztucznej siatki (`npm run seed:test-roads`).
  * Punkty A i B leżą w centrum Wrocławia, więc działają na obu wariantach danych.
  */
@@ -51,6 +51,16 @@ describe('Trasy piesze i ciche', () => {
     assert.equal(res.body.maxDetour, 0.5);
     assert.equal(res.body.sensitivity, 'medium');
     assert.ok(res.body.quiet.distanceM <= res.body.direct.distanceM * 1.5 + 1, 'limit objazdu przekroczony');
+  });
+
+  it('rowerem: tryb "bike" i krótszy czas niż pieszo (15 km/h zamiast 5 km/h)', async () => {
+    const body = { from: A, to: B, sensitivity: 'low', maxDetour: null };
+    const walk = await api('POST', '/routes/quiet', { token, body: { ...body, mode: 'walk' } });
+    const bike = await api('POST', '/routes/quiet', { token, body: { ...body, mode: 'bike' } });
+    assert.equal(bike.status, 200, bike.text);
+    assert.equal(bike.body.mode, 'bike');
+    assert.ok(bike.body.direct.coordinates.length >= 3);
+    assert.ok(bike.body.direct.durationMin < walk.body.direct.durationMin, 'rowerem powinno być szybciej');
   });
 
   it('błędy: punkt daleko od dróg -> 400, nieznany tryb lub brak punktu -> 400, bez tokenu -> 401', async () => {

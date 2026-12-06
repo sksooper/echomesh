@@ -3,15 +3,19 @@ import { describe, it } from 'node:test';
 import { chooseQuietRoute, edgeCostSql, SENSITIVITY, sensitivityLadder, withinDetour } from './quiet';
 
 describe('koszt krawędzi (SQL)', () => {
-  it('zawiera długość, wrażliwość i tło 50 dB', () => {
+  it('zawiera koszt bazowy, wrażliwość i tło 50 dB', () => {
     const sql = edgeCostSql(2.5);
-    assert.ok(sql.includes('length_m'));
-    assert.ok(sql.includes('2.5'));
+    assert.ok(sql.includes('cost * (1 + 2.5'));
     assert.ok(sql.includes('GREATEST(db - 50, 0)'));
   });
 
-  it('wrażliwość 0 daje samą długość (najkrótsza trasa)', () => {
-    assert.equal(edgeCostSql(0), 'length_m');
+  it('wrażliwość 0 daje sam koszt bazowy (najkrótsza trasa)', () => {
+    assert.equal(edgeCostSql(0), 'cost');
+    assert.equal(edgeCostSql(0, 'reverse_cost'), 'reverse_cost');
+  });
+
+  it('zakaz przejazdu (−1, np. rowerem pod prąd) zostaje zakazem także z karą za hałas', () => {
+    assert.ok(edgeCostSql(6, 'reverse_cost').startsWith('CASE WHEN reverse_cost < 0 THEN -1'));
   });
 
   it('odrzuca niepoprawne wartości (żeby do SQL trafiały tylko liczby)', () => {
