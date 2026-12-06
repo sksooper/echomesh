@@ -1,3 +1,5 @@
+import { currentLang } from './i18n';
+
 // Adres API z zmiennej środowiskowej Vite (prefiks VITE_ jest wymagany, żeby trafiła do przeglądarki)
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
@@ -194,14 +196,19 @@ async function errorMessage(res: Response): Promise<string> {
   }
 }
 
-/** Jedno miejsce na fetch: dokleja token, zamienia błędy HTTP na ApiError i obsługuje 204 (brak treści). */
+/** Nagłówki wspólne dla wszystkich zapytań: token i język interfejsu (backend odpowiada w tym języku). */
+function commonHeaders(token: string | null): Record<string, string> {
+  return { 'Accept-Language': currentLang(), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+/** Jedno miejsce na fetch: dokleja token i język, zamienia błędy HTTP na ApiError i obsługuje 204 (brak treści). */
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = tokenStore.get();
   const res = await fetch(`${API}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...commonHeaders(token),
       ...init.headers,
     },
   });
@@ -276,7 +283,7 @@ export const getHourly = (hours: number) => req<HourlyPoint[]>(`/stats/hourly?ho
 /** Pobiera raport CSV (z tokenem) i zapisuje go jako plik — zwykły link nie wyśle nagłówka Authorization. */
 export async function downloadReport(hours: number): Promise<void> {
   const token = tokenStore.get();
-  const res = await fetch(`${API}/stats/export?hours=${hours}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${API}/stats/export?hours=${hours}`, { headers: commonHeaders(token) });
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement('a');

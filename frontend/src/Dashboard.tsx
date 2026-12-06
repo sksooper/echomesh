@@ -47,7 +47,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [health, setHealth] = useState<Health | null>(null);
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -105,7 +105,9 @@ export default function Dashboard() {
     const id = setInterval(load, 5_000); // odświeżanie co 5 s — widać efekt działania symulatora
     // funkcja sprzątająca: zatrzymuje timer przy odmontowaniu komponentu
     return () => clearInterval(id);
-  }, [filters, refresh, canModerate]); // zmiana filtrów lub „refresh” uruchamia efekt ponownie (natychmiastowe odświeżenie)
+    // zmiana filtrów, „refresh” lub języka uruchamia efekt ponownie (natychmiastowe odświeżenie — np. opisy alertów
+    // przychodzą z backendu w nowym języku od razu, a nie dopiero przy następnym odpytaniu po 5 s)
+  }, [filters, refresh, canModerate, lang]);
 
   // wybór czujnika (kliknięcie na mapie lub na liście) pokazuje zakładkę z czujnikami
   const selectSensor = (id: number) => {
