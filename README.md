@@ -172,7 +172,13 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - **Jak to działa (`frontend/src/i18n/`):** własna, mała implementacja bez bibliotek. Kluczem tłumaczenia jest tekst polski: w kodzie `t('Wyloguj')`, a słowniki `locales/en.json` i `locales/uk.json` mapują go na inne języki (brak wpisu = tekst polski). Wstawki w nawiasach klamrowych: `t('Moderacja ({n})', { n: 3 })`; `tx()` pozwala wstawić do zdania element React (np. pogrubienie), a `tk()` oznacza klucz w stałych, tłumaczony dopiero przy wyświetlaniu.
 - **Kontrola tłumaczeń:** `npm run check:i18n` (skrypt `frontend/scripts/check-i18n.mjs`, także w CI) zbiera z kodu wszystkie klucze i sprawdza, czy każdy ma tłumaczenie EN i UA z tymi samymi wstawkami `{…}`; brak tłumaczenia zatrzymuje CI.
 - **Jasny i ciemny motyw:** przycisk ze słońcem / księżycem obok przełącznika języka. Przy pierwszej wizycie motyw wynika z ustawień systemu, potem z wyboru użytkownika. Ciemny motyw nie wymagał zmian w komponentach: kolory Tailwinda są czytane ze zmiennych CSS, które w ciemnym motywie mają odwróconą skalę (`tailwind.config.js`); kafelki mapy OSM są odwracane filtrem CSS, a znaczniki, strefy i mapa termiczna zachowują prawdziwe kolory.
-- Komunikaty pochodzące z backendu (opisy alertów, odpowiedzi chatbota) są na razie po polsku.
+- **Teksty z backendu w języku interfejsu:** frontend wysyła w każdym zapytaniu nagłówek `Accept-Language` (`pl` / `en` / `uk`), a backend (`backend/src/i18n/`, ta sama zasada „polski tekst = klucz”, słowniki `en.ts` i `uk.ts`) odpowiada w tym języku: opisy alertów, odpowiedź i porady chatbota (także porady od LLM — prompt podaje język), nagłówki eksportu CSV. Opis alertu jest budowany przy odczycie (z poziomu hałasu, wydarzenia, które trwało wtedy w pobliżu czujnika, albo typu hałasu ze zgłoszenia), więc także stare alerty zmieniają język. Brak nagłówka = polski. Komunikaty błędów API zostają techniczne (po angielsku) — interfejs pokazuje własne, przetłumaczone teksty. Kompletność słowników backendu sprawdza test jednostkowy `i18n.test.ts`.
+
+## Wygląd na telefonie i tablecie
+- **Nagłówek:** na wąskim ekranie widać tylko logo, kropkę stanu systemu i przycisk menu ☰ (widoki, stan, język, motyw, wylogowanie); od szerokości tabletu wszystko jest w nagłówku.
+- **Zakładki panelu** to siatka „ikona + krótki podpis” — mieszczą się naraz w każdym języku, bez przewijania w poziomie; liczba zgłoszeń do moderacji jest plakietką przy ikonie.
+- **Telefon:** mapa zajmuje cały ekran, zakładki są w dolnym pasku nawigacji, a wybrana zakładka wysuwa się od dołu jako panel nad mapą (ponowne dotknięcie zakładki lub ✕ chowa go; podczas wskazywania punktu na mapie panel znika sam). Warstwy i legenda mapy są schowane pod przyciskiem **Warstwy**.
+- **Komputer (od 1024 px):** stały panel boczny z zakładkami u góry, jak wcześniej.
 
 ## Komendy: uruchomienie, testy, diagnostyka
 | Sytuacja | Komenda |
