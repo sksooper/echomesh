@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, quietRoute, QuietRoute, SensitivityLevel } from '../api';
+import { ApiError, quietRoute, QuietRoute, SensitivityLevel, TravelMode } from '../api';
 import { t, tk, useI18n } from '../i18n';
 import type { LatLngPoint } from './NoiseMap';
 import RouteComparison from './RouteComparison';
@@ -16,6 +16,11 @@ type Props = {
   onClear: () => void;
 };
 
+const MODE_OPTIONS: { value: TravelMode; label: string }[] = [
+  { value: 'walk', label: tk('Pieszo') },
+  { value: 'bike', label: tk('Rowerem') },
+];
+
 const SENSITIVITY_OPTIONS: { value: SensitivityLevel; label: string }[] = [
   { value: 'low', label: tk('Niska') },
   { value: 'medium', label: tk('Średnia') },
@@ -30,11 +35,17 @@ const DETOUR_OPTIONS: { value: number | null; label: string }[] = [
   { value: null, label: tk('bez limitu') },
 ];
 
-function errorText(err: unknown): string {
+function errorText(err: unknown, mode: TravelMode): string {
   if (err instanceof ApiError) {
     if (err.status === 400) return t('Jeden z punktów jest zbyt daleko od dróg. Wskaż miejsce bliżej ulic lub ścieżek.');
-    if (err.status === 404) return t('Nie znaleziono trasy pieszej między tymi punktami.');
-    if (err.status === 503) return t('Dane o drogach nie zostały jeszcze zaimportowane.');
+    if (err.status === 404)
+      return mode === 'bike'
+        ? t('Nie znaleziono trasy rowerowej między tymi punktami.')
+        : t('Nie znaleziono trasy pieszej między tymi punktami.');
+    if (err.status === 503)
+      return mode === 'bike'
+        ? t('Brak danych o drogach rowerowych — trzeba ponownie zaimportować drogi (npm run import:osm).')
+        : t('Dane o drogach nie zostały jeszcze zaimportowane.');
   }
   return t('Nie udało się wyznaczyć trasy. Spróbuj ponownie.');
 }
@@ -45,8 +56,9 @@ const label = (p: LatLngPoint | null) => (p ? `${p.lat.toFixed(5)}, ${p.lng.toFi
 export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear }: Props) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
-  // trzymamy błąd, a nie tekst — komunikat tłumaczy się przy wyświetlaniu (także po zmianie języka)
-  const [error, setError] = useState<unknown>(null);
+  // trzymamy błąd (i tryb, którego dotyczył), a nie tekst — komunikat tłumaczy się przy wyświetlaniu
+  const [error, setError] = useState<{ err: unknown; mode: TravelMode } | null>(null);
+  const [mode, setMode] = useState<TravelMode>('walk');
   // domyślnie średnia wrażliwość i limit objazdu +50%
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>('medium');
   const [maxDetour, setMaxDetour] = useState<number | null>(0.5);
@@ -56,10 +68,10 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
     setBusy(true);
     setError(null);
     try {
-      onRoute(await quietRoute(from, to, sensitivity, maxDetour));
+      onRoute(await quietRoute(from, to, sensitivity, maxDetour, mode));
     } catch (e) {
       onRoute(null);
-      setError(e);
+      setError({ err: e, mode });
     } finally {
       setBusy(false);
     }
@@ -85,7 +97,21 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
     <div className="space-y-4">
       <div>
         <div className="text-xs font-medium text-slate-500">{t('Sposób poruszania się')}</div>
-        <div className="mt-1 inline-block whitespace-nowrap rounded bg-slate-900 px-3 py-1 text-sm font-medium text-white">{t('Pieszo')}</div>
+        <div className="mt-1 flex gap-1">
+          {MODE_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => setMode(o.value)}
+              aria-pressed={mode === o.value}
+              className={`flex-1 whitespace-nowrap rounded border px-3 py-1 text-sm ${
+                mode === o.value ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {t(o.label)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {point(t('Start (A)'), from, 'from')}
@@ -148,7 +174,7 @@ export default function RoutePlanner({ from, to, route, onPick, onRoute, onClear
         )}
       </div>
 
-      {error !== null && <p className="text-sm text-red-600">{errorText(error)}</p>}
+      {error !== null && <p className="text-sm text-red-600">{errorText(error.err, error.mode)}</p>}
 
       {route && <RouteComparison route={route} />}
     </div>

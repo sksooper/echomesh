@@ -40,9 +40,12 @@ export type RouteLeg = {
   maxDb: number | null;
 };
 
+/** Sposób poruszania się: pieszo albo rowerem. */
+export type TravelMode = 'walk' | 'bike';
+
 /** Cicha trasa i najkrótsza do porównania. */
 export type QuietRoute = {
-  mode: 'walk';
+  mode: TravelMode;
   sensitivity: SensitivityLevel;
   /** Wrażliwość użyta ostatecznie (0 = limit objazdu nie pozwolił na cichszą trasę). */
   sensitivityUsed: number;
@@ -274,8 +277,13 @@ export const reviewReport = (id: number, decision: 'approved' | 'rejected') =>
   });
 
 /** maxDetour: 0.5 = trasa może być o 50% dłuższa niż najkrótsza; null = bez limitu. */
-export const quietRoute = (from: RoutePoint, to: RoutePoint, sensitivity: SensitivityLevel, maxDetour: number | null) =>
-  req<QuietRoute>('/routes/quiet', { method: 'POST', body: JSON.stringify({ mode: 'walk', from, to, sensitivity, maxDetour }) });
+export const quietRoute = (
+  from: RoutePoint,
+  to: RoutePoint,
+  sensitivity: SensitivityLevel,
+  maxDetour: number | null,
+  mode: TravelMode = 'walk',
+) => req<QuietRoute>('/routes/quiet', { method: 'POST', body: JSON.stringify({ mode, from, to, sensitivity, maxDetour }) });
 
 export const getKpi = (hours: number) => req<Kpi>(`/stats/kpi?hours=${hours}`);
 export const getHourly = (hours: number) => req<HourlyPoint[]>(`/stats/hourly?hours=${hours}`);

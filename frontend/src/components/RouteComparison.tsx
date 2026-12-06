@@ -24,6 +24,8 @@ export default function RouteComparison({ route }: { route: QuietRoute }) {
 
   return (
     <div className="space-y-3 rounded-lg bg-white p-4 shadow ring-1 ring-slate-200">
+      {/* tryb, którym policzono trasę (po zmianie przełącznika wynik zostaje, dopóki nie wyznaczymy nowej) */}
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{route.mode === 'bike' ? t('Rowerem') : t('Pieszo')}</div>
       {same ? (
         <p className="text-sm font-medium">{t('Najkrótsza trasa jest jednocześnie najcichsza.')}</p>
       ) : (
