@@ -175,9 +175,9 @@ export default function ChatPanel({ open, onOpenChange, pickMode, onPickModeChan
       </button>
 
       {pickMode && (
-        <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow">
+        <div className="absolute left-1/2 top-16 z-20 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow sm:top-3">
           {t('Kliknij na mapie miejsce, w którym słychać hałas')}
-          <button type="button" onClick={() => onPickModeChange(false)} className="rounded border border-white/40 px-2 py-0.5 hover:bg-white/10">
+          <button type="button" onClick={() => onPickModeChange(false)} className="whitespace-nowrap rounded border border-white/40 px-2 py-0.5 hover:bg-white/10">
             {t('Anuluj')}
           </button>
         </div>
