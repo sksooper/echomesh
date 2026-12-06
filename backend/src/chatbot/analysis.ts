@@ -4,6 +4,8 @@
  * Wszystko tu to czyste funkcje (bez bazy i HTTP), więc łatwo je testować.
  */
 
+import { tk } from '../i18n/i18n';
+
 export type NoiseType = 'music' | 'construction' | 'traffic' | 'alarm' | 'fireworks' | 'voices' | 'animals' | 'other';
 export type Setting = 'outdoor' | 'indoor';
 /** Powody, dla których zgłoszenie wymaga doprecyzowania. */
@@ -163,19 +165,20 @@ export function parseOccurredAt(folded: string, now: Date): Date | null {
 }
 
 // ---------- porady ----------
+// Teksty porad to klucze tłumaczeń (tk); na język użytkownika tłumaczy je ChatbotService (tr).
 
 const TYPE_TIPS: Record<NoiseType, string> = {
-  music: 'Jeśli głośna muzyka trwa po godz. 22:00, możesz zgłosić to Straży Miejskiej (tel. 986).',
-  construction: 'Hałas z prac budowlanych bywa zaplanowany — sprawdź w zakładce Wydarzenia, czy w okolicy trwa remont.',
-  traffic: 'Hałas uliczny jest zwykle mniejszy w bocznych ulicach — spróbuj wyznaczyć cichą trasę na mapie.',
-  alarm: 'Jeśli sygnał alarmowy trwa długo i nikt nie reaguje, możesz zawiadomić Straż Miejską (tel. 986).',
-  fireworks: 'Huki i petardy mogą bardzo przebodźcować — słuchawki wyciszające pomagają przeczekać najgłośniejszy moment.',
-  voices: 'Jeśli podczas awantury ktoś może być zagrożony, zadzwoń pod numer alarmowy 112.',
-  animals: 'Szczekanie psa najlepiej najpierw zgłosić właścicielowi lub zarządcy budynku.',
-  other: 'Napisz, co to za dźwięk i jak długo trwa — pomoże to analitykowi ocenić zgłoszenie.',
+  music: tk('Jeśli głośna muzyka trwa po godz. 22:00, możesz zgłosić to Straży Miejskiej (tel. 986).'),
+  construction: tk('Hałas z prac budowlanych bywa zaplanowany — sprawdź w zakładce Wydarzenia, czy w okolicy trwa remont.'),
+  traffic: tk('Hałas uliczny jest zwykle mniejszy w bocznych ulicach — spróbuj wyznaczyć cichą trasę na mapie.'),
+  alarm: tk('Jeśli sygnał alarmowy trwa długo i nikt nie reaguje, możesz zawiadomić Straż Miejską (tel. 986).'),
+  fireworks: tk('Huki i petardy mogą bardzo przebodźcować — słuchawki wyciszające pomagają przeczekać najgłośniejszy moment.'),
+  voices: tk('Jeśli podczas awantury ktoś może być zagrożony, zadzwoń pod numer alarmowy 112.'),
+  animals: tk('Szczekanie psa najlepiej najpierw zgłosić właścicielowi lub zarządcy budynku.'),
+  other: tk('Napisz, co to za dźwięk i jak długo trwa — pomoże to analitykowi ocenić zgłoszenie.'),
 };
-const INDOOR_TIP = 'Hałas z budynku warto zgłosić także zarządcy lub administracji osiedla.';
-const SENSORY_TIP = 'Jeśli hałas Cię przebodźcowuje, użyj słuchawek wyciszających i wyznacz cichą trasę na mapie.';
+const INDOOR_TIP = tk('Hałas z budynku warto zgłosić także zarządcy lub administracji osiedla.');
+const SENSORY_TIP = tk('Jeśli hałas Cię przebodźcowuje, użyj słuchawek wyciszających i wyznacz cichą trasę na mapie.');
 
 // ---------- główna funkcja ----------
 

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Lang } from '../i18n/i18n';
 import type { ReportAnalysis } from './analysis';
 import { buildMessages } from './llm-prompt';
 import { extractJson, validateLlmAnalysis } from './llm-validate';
@@ -23,10 +24,11 @@ export class LlmService {
    * Jedno zapytanie na zgłoszenie. Zwraca zwalidowaną analizę albo null (brak klucza, timeout, błąd HTTP,
    * zła odpowiedź) — wtedy wywołujący używa analizy opartej na regułach.
    */
-  async analyze(message: string, now: Date, eventTitles: string[]): Promise<ReportAnalysis | null> {
+  async analyze(message: string, now: Date, eventTitles: string[], lang: Lang = 'pl'): Promise<ReportAnalysis | null> {
     if (!this.enabled) return null;
 
-    const key = `${message.trim().toLowerCase()}|${eventTitles.join('|')}`;
+    // język w kluczu pamięci podręcznej: porady modelu są w języku użytkownika
+    const key = `${lang}|${message.trim().toLowerCase()}|${eventTitles.join('|')}`;
     const hit = this.cache.get(key);
     if (hit && now.getTime() - hit.at < CACHE_TTL_MS) return hit.value;
 
@@ -39,7 +41,7 @@ export class LlmService {
           temperature: 0,
           max_tokens: 700,
           response_format: { type: 'json_object' },
-          messages: buildMessages(message, now, eventTitles),
+          messages: buildMessages(message, now, eventTitles, lang),
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });

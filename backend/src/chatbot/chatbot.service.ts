@@ -1,12 +1,14 @@
 import { ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { AlertsService } from '../alerts/alerts.service';
-import { CityEvent, CityEventsService } from '../city-events/city-events.service';
+import { CityEventsService } from '../city-events/city-events.service';
 import { DbService } from '../db/db.service';
 import { User } from '../users/user.types';
 import { analyzeReport, fold, ReportAnalysis } from './analysis';
 import { ListReportsQuery } from './chatbot.dto';
 import { matchEventByName } from './event-matcher';
+import { Lang, tr } from '../i18n/i18n';
 import { alertDescription } from './labels';
+import { buildReply, Verification } from './reply';
 import { LlmService } from './llm.service';
 
 // Ochrona przed zalewem zgłoszeń (a później przed kosztami zapytań do LLM)
@@ -61,46 +63,6 @@ export interface ModerationItem {
   usedLlm: boolean;
 }
 
-interface Verification {
-  status: ReportStatus;
-  event: CityEvent | null;
-  matchedBy: 'location' | 'name' | null;
-}
-
-const timeFormat = new Intl.DateTimeFormat('pl-PL', {
-  timeZone: 'Europe/Warsaw',
-  day: '2-digit',
-  month: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
-function describeEvent(event: CityEvent): string {
-  return `„${event.title}” (${timeFormat.format(event.startTime)} – ${timeFormat.format(event.endTime)})`;
-}
-
-/** Odpowiedź chatbota dla użytkownika (po polsku; wersje językowe dojdą razem z i18n). */
-function buildReply(analysis: ReportAnalysis, v: Verification): string {
-  if (v.status === 'planned' && v.event) {
-    const intro =
-      v.matchedBy === 'location'
-        ? `W pobliżu trwa wydarzenie ${describeEvent(v.event)}.`
-        : `Z opisu wynika, że chodzi o wydarzenie ${describeEvent(v.event)}.`;
-    return `${intro} Hałas jest zaplanowany, więc zgłoszenie nie trafi do analityka.`;
-  }
-  if (v.status === 'incident') {
-    return 'Dziękuję! Zgłoszenie zapisane i czeka na weryfikację analityka. Po zatwierdzeniu pojawi się na mapie dla wszystkich (bez treści Twojej wiadomości).';
-  }
-  // needs_info
-  if (analysis.issues.includes('gibberish')) {
-    return 'Treść wygląda na test lub przypadkowe znaki. Opisz proszę własnymi słowami, jaki hałas słyszysz.';
-  }
-  if (analysis.issues.includes('future_event')) {
-    return 'Opisujesz zdarzenie, które jeszcze się nie odbyło. Zgłoś hałas, gdy już go usłyszysz.';
-  }
-  return 'Nie jestem pewien, czy opisujesz hałas. Napisz, co dokładnie słyszysz (np. muzyka, wiercenie, krzyki) i skąd dobiega.';
-}
-
 @Injectable()
 export class ChatbotService {
   constructor(
@@ -111,10 +73,10 @@ export class ChatbotService {
   ) {}
 
   /** Przyjmuje zgłoszenie: analiza -> weryfikacja z wydarzeniami -> zapis -> odpowiedź chatbota. */
-  async submit(user: User, input: ReportInput, now: Date = new Date()): Promise<ReportResult> {
+  async submit(user: User, input: ReportInput, lang: Lang = 'pl', now: Date = new Date()): Promise<ReportResult> {
     await this.assertRateLimit(user.id);
 
-    const analysis = await this.analyze(input.message, now);
+    const analysis = await this.analyze(input.message, now, lang);
     // czas z treści ("wczoraj o 22"), ale nigdy z przyszłości
     const occurredAt = analysis.occurredAt && new Date(analysis.occurredAt) < now ? new Date(analysis.occurredAt) : now;
 
@@ -145,7 +107,7 @@ export class ChatbotService {
       id: row.id,
       status: verification.status,
       reviewStatus,
-      reply: buildReply(analysis, verification),
+      reply: buildReply(analysis, verification, lang),
       tips: analysis.tips,
       matchedEvent: verification.event ? { id: verification.event.id, title: verification.event.title } : null,
     };
@@ -153,21 +115,24 @@ export class ChatbotService {
 
   /**
    * Analiza treści: najpierw LLM (jedno zapytanie), a gdy jest wyłączony lub zawiedzie (timeout, błąd, zła
-   * odpowiedź) — reguły. Dzięki temu chatbot działa zawsze.
+   * odpowiedź) — reguły. Dzięki temu chatbot działa zawsze. Porady wracają w języku użytkownika:
+   * LLM pisze je od razu w tym języku, a porady z reguł (polskie klucze) tłumaczymy przez tr().
    */
-  private async analyze(message: string, now: Date): Promise<ReportAnalysis> {
+  private async analyze(message: string, now: Date, lang: Lang): Promise<ReportAnalysis> {
+    const ruleTips = (a: ReportAnalysis) => a.tips.map((tip) => tr(lang, tip));
     if (this.llm.enabled) {
       // LLM dostaje listę trwających wydarzeń, żeby rozpoznać, o które chodzi
       const titles = (await this.events.findActiveAt(now)).map((e) => e.title);
-      const fromLlm = await this.llm.analyze(message, now, titles);
+      const fromLlm = await this.llm.analyze(message, now, titles, lang);
       if (fromLlm) {
         // model nie podał porad — dokładamy te z reguł
         return fromLlm.isNoiseReport && fromLlm.tips.length === 0
-          ? { ...fromLlm, tips: analyzeReport(message, now).tips }
+          ? { ...fromLlm, tips: ruleTips(analyzeReport(message, now)) }
           : fromLlm;
       }
     }
-    return analyzeReport(message, now);
+    const rules = analyzeReport(message, now);
+    return { ...rules, tips: ruleTips(rules) };
   }
 
   /**

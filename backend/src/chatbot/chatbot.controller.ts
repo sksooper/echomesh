@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser, Roles } from '../auth/decorators';
+import { Lang } from '../i18n/i18n';
+import { ReqLang } from '../i18n/lang.decorator';
 import { User } from '../users/user.types';
 import { CreateReportDto, ListReportsQuery, ReviewReportDto } from './chatbot.dto';
 import { ChatbotService } from './chatbot.service';
@@ -8,10 +10,11 @@ import { ChatbotService } from './chatbot.service';
 export class ChatbotController {
   constructor(private chatbot: ChatbotService) {}
 
-  // Dostępne dla każdego zalogowanego (globalny AuthGuard); autorem zgłoszenia jest użytkownik z tokenu
+  // Dostępne dla każdego zalogowanego (globalny AuthGuard); autorem zgłoszenia jest użytkownik z tokenu.
+  // Odpowiedź chatbota i porady przychodzą w języku z nagłówka Accept-Language.
   @Post('report')
-  report(@CurrentUser() user: User, @Body() dto: CreateReportDto) {
-    return this.chatbot.submit(user, dto);
+  report(@CurrentUser() user: User, @Body() dto: CreateReportDto, @ReqLang() lang: Lang) {
+    return this.chatbot.submit(user, dto, lang);
   }
 
   // „Moje zgłoszenia”: użytkownik widzi tylko własne
