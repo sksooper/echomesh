@@ -44,7 +44,7 @@ Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie
 | GET | `/chat/reports/mine` | własne zgłoszenia użytkownika ze statusami |
 | GET | `/chat/reports?review=pending` | kolejka moderacji (z treścią zgłoszeń) — **analityk** |
 | POST | `/routes/walk` | najkrótsza trasa piesza `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
-| POST | `/routes/quiet` | cicha trasa piesza + najkrótsza do porównania `{ from, to, sensitivity?, maxDetour? }` → `{ quiet, direct, detourLimited, … }` |
+| POST | `/routes/quiet` | cicha trasa pieszo lub rowerem + najkrótsza do porównania `{ mode?, from, to, sensitivity?, maxDetour? }` → `{ mode, quiet, direct, detourLimited, … }` |
 | GET | `/stats/kpi?hours=24` | wskaźniki KPI: średni hałas, czujniki online, anomalie, godzina szczytu — **analityk** |
 | GET | `/stats/hourly?hours=24&sensorId=1` | średnie godzinowe per czujnik (dane do wykresu) — **analityk** |
 | GET | `/stats/export?hours=24` | raport CSV (separator `;`, przecinek dziesiętny, BOM UTF-8 — otwiera się poprawnie w polskim Excelu) — **analityk** |
@@ -140,11 +140,12 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 ### Głos
 - W oknie czatu przycisk **„Mów zamiast pisać”** (rozpoznawanie mowy, Web Speech API, `pl-PL`) i opcja **„Czytaj odpowiedzi”** (synteza mowy). Działa w przeglądarkach z obsługą Web Speech API (Chrome / Edge / Safari); w pozostałych przycisk jest ukryty.
 
-## Trasy piesze
-- **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych z obszaru `OSM_BBOX` (domyślnie centrum Wrocławia), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy.
+## Trasy piesze i rowerowe
+- **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych oraz wszystkie drogi rowerowe z obszaru `OSM_BBOX` (domyślnie centrum Wrocławia), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy.
 - **`POST /routes/walk`**: punkt jest „przyciągany” do najbliższego wierzchołka grafu (indeks GIST, operator `<->`; dalej niż 500 m od drogi → 400), potem `pgr_dijkstra` (pgRouting) liczy najkrótszą trasę po nieskierowanym grafie. Do algorytmu trafiają tylko krawędzie z prostokąta wokół startu i celu, więc zapytanie nie ładuje całej sieci. Czas = dystans przy 5 km/h. Brak zaimportowanych dróg → 503, brak połączenia punktów → 404.
 - Na froncie: zakładka **Trasa** — punkty A i B wskazuje się kliknięciem na mapie, wynik (dystans, czas) widać w panelu, a niebieska linia na mapie.
-- Ograniczenia v1: tylko pieszo; punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
+- **Rowerem (v2):** przy imporcie każdy odcinek dostaje z tagów OSM (`scripts/bike.ts`, testy `bike.test.ts`): `foot` (czy pieszo), `bike_forward` / `bike_backward` (czy rowerem w kierunku rysowania drogi i pod prąd — ulice jednokierunkowe, ronda, kontrapasy `oneway:bicycle=no` / `cycleway=opposite_lane`) oraz `bike_factor` — „wygodę” jako mnożnik długości: droga rowerowa lub pas rowerowy 1,0–1,05, osiedlowa 1,2, ruchliwa `primary` 1,8, chodnik z pozwoleniem dla rowerów 1,4; schody i `bicycle=no/dismount` wykluczone. Trasa rowerowa to Dijkstra po grafie **skierowanym** (`cost` / `reverse_cost`, −1 = zakaz), więc unika jazdy pod prąd i woli drogi rowerowe; czas liczony dla 15 km/h (pieszo 5 km/h). Kolumny są dopisywane do istniejącej tabeli (`ALTER … ADD COLUMN IF NOT EXISTS`, także przy starcie backendu), ale **drogi rowerowe pojawiają się dopiero po ponownym `npm run import:osm`**.
+- Ograniczenia: punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
 
 ## Testy i CI
 - **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
@@ -154,11 +155,11 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
 
 ## Ciche trasy
-- **`POST /routes/quiet`**: `{ "mode": "walk", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (pola poza `from`/`to` opcjonalne; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = bez limitu). Zwraca `quiet` (cicha trasa) i `direct` (najkrótsza do porównania); każda ma `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
+- **`POST /routes/quiet`**: `{ "mode": "walk|bike", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (pola poza `from`/`to` opcjonalne; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = bez limitu). Zwraca `quiet` (cicha trasa) i `direct` (najkrótsza do porównania); każda ma `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
 - **Model hałasu w SQL** (`routes/noise-sql.ts`) to ta sama matematyka co termiczna mapa na froncie: IDW z ostatnich odczytów aktywnych czujników (świeżych, `STALE_MINUTES`), zmieszane z tłem 50 dB (zasięg 1500 m), plus do +20 dB wokół trwających wydarzeń. Poziom liczony jest w środku każdej krawędzi i zapisywany w tabeli tymczasowej `route_edges` (jedna transakcja = jeden model dla wszystkich wariantów trasy).
 - **Koszt krawędzi:** `długość × (1 + wrażliwość × ((dB − 50) / 10)²)`; wrażliwość: niska = 1, średnia = 2,5, wysoka = 6; cichsze niż tło nie dostaje bonusu. `pgr_dijkstra` liczy trasę z tym kosztem.
 - **Limit objazdu:** jeśli cicha trasa jest dłuższa niż najkrótsza × (1 + `maxDetour`), wrażliwość jest zmniejszana o połowę (do 5 razy); gdy to nie pomaga, zwracana jest najkrótsza (`sensitivityUsed = 0`). Flaga `detourLimited` mówi, że limit zadziałał.
-- Na froncie (zakładka **Trasa**): wybór wrażliwości i limitu objazdu, cicha trasa (niebieska) i najkrótsza (szara, przerywana) na mapie oraz tabela porównawcza (dystans, czas, średni i maksymalny hałas).
+- Na froncie (zakładka **Trasa**): przełącznik **Pieszo / Rowerem**, wybór wrażliwości i limitu objazdu, cicha trasa (niebieska) i najkrótsza (szara, przerywana) na mapie oraz tabela porównawcza (dystans, czas, średni i maksymalny hałas).
 - Czyste elementy logiki (`routes/quiet.ts`: koszt, limit objazdu, wybór wrażliwości) i walidacja DTO są pokryte testami: `docker compose exec backend npm test`.
 
 ## Analityka i administracja
