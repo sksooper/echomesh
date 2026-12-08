@@ -20,6 +20,7 @@ import { tk, useI18n } from '../i18n';
 import { SENSOR_STATUSES, sensorStatusLabel } from '../lib/sensors';
 import { formatRange } from '../lib/time';
 import { roleLabel } from '../lib/roles';
+import KnowledgeBase from './KnowledgeBase';
 
 const ROLES: Role[] = ['resident', 'analyst', 'admin'];
 
@@ -223,6 +224,8 @@ export default function AdminView({ sensors, onChanged }: Props) {
           ))}
         </ul>
       </section>
+
+      <KnowledgeBase className={section} />
     </div>
   );
 }
