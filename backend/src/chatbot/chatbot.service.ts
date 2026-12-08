@@ -1,4 +1,4 @@
-import { ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AlertsService } from '../alerts/alerts.service';
 import { CityEventsService } from '../city-events/city-events.service';
 import { DbService } from '../db/db.service';
@@ -10,6 +10,7 @@ import { Lang, tr } from '../i18n/i18n';
 import { alertDescription } from './labels';
 import { buildReply, Verification } from './reply';
 import { LlmService } from './llm.service';
+import { ProtectionPlan, ProtectionService } from '../protection/protection.service';
 
 // Ochrona przed zalewem zgłoszeń (a później przed kosztami zapytań do LLM)
 const MAX_REPORTS_PER_HOUR = Number(process.env.CHAT_MAX_REPORTS_PER_HOUR ?? 10);
@@ -31,6 +32,8 @@ export interface ReportResult {
   reply: string;
   tips: string[];
   matchedEvent: { id: number; title: string } | null;
+  /** Plan ochrony przed hałasem (RAG) — dla zgłoszeń hałasu; null, gdy treść nie opisuje hałasu lub plan się nie udał. */
+  protection: ProtectionPlan | null;
 }
 
 /** Zgłoszenie widziane przez jego autora („Moje zgłoszenia”). */
@@ -70,7 +73,10 @@ export class ChatbotService {
     private events: CityEventsService,
     private llm: LlmService,
     private alerts: AlertsService,
+    private protection: ProtectionService,
   ) {}
+
+  private readonly log = new Logger(ChatbotService.name);
 
   /** Przyjmuje zgłoszenie: analiza -> weryfikacja z wydarzeniami -> zapis -> odpowiedź chatbota. */
   async submit(user: User, input: ReportInput, lang: Lang = 'pl', now: Date = new Date()): Promise<ReportResult> {
@@ -110,7 +116,35 @@ export class ChatbotService {
       reply: buildReply(analysis, verification, lang),
       tips: analysis.tips,
       matchedEvent: verification.event ? { id: verification.event.id, title: verification.event.title } : null,
+      protection: verification.status === 'needs_info' ? null : await this.protectionPlan(analysis, input, occurredAt, verification, lang),
     };
+  }
+
+  /** Plan ochrony przed hałasem; jego błąd nie może zepsuć przyjętego już zgłoszenia — wtedy po prostu go nie ma. */
+  private async protectionPlan(
+    analysis: ReportAnalysis,
+    input: ReportInput,
+    occurredAt: Date,
+    verification: Verification,
+    lang: Lang,
+  ): Promise<ProtectionPlan | null> {
+    try {
+      return await this.protection.buildPlan(
+        {
+          message: input.message,
+          lat: input.lat,
+          lng: input.lng,
+          noiseType: analysis.noiseType,
+          setting: analysis.setting,
+          occurredAt,
+          event: verification.event,
+        },
+        lang,
+      );
+    } catch (e) {
+      this.log.warn(`Nie udało się zbudować planu ochrony: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /**
