@@ -40,7 +40,9 @@ Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie
 | POST | `/auth/register` | rejestracja konta mieszkańca, zwraca `{ token, user }` — publiczny |
 | POST | `/auth/login` | logowanie, zwraca `{ token, user }` — publiczny |
 | GET | `/auth/me` | zalogowany użytkownik (przywracanie sesji) |
-| POST | `/chat/report` | zgłoszenie hałasu `{ message, lat, lng }` — analiza, weryfikacja z wydarzeniami, odpowiedź chatbota |
+| POST | `/chat/report` | zgłoszenie hałasu `{ message, lat, lng }` — analiza, weryfikacja z wydarzeniami, odpowiedź chatbota i plan ochrony przed hałasem (`protection`) |
+| POST | `/protection/feedback` | ocena planu ochrony `{ reportId, helpful, entryIds }` — tylko autor zgłoszenia (cudze → 404) |
+| GET | `/protection/kb` | baza wiedzy planów ochrony z liczbą ocen 👍/👎 — **analityk** |
 | GET | `/chat/reports/mine` | własne zgłoszenia użytkownika ze statusami |
 | GET | `/chat/reports?review=pending` | kolejka moderacji (z treścią zgłoszeń) — **analityk** |
 | POST | `/routes/walk` | najkrótsza trasa piesza `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
@@ -137,6 +139,15 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - Zgłoszenia `incident` trafiają do kolejki (zakładka **Moderacja** dla analityka i administratora). **Zatwierdzenie** w jednej transakcji ustawia `review_status = approved` i tworzy alert `source = report` — widoczny dla wszystkich jako marker na mapie i w strumieniu zdarzeń, **bez treści zgłoszenia** (prywatność). **Odrzucenie** tylko zmienia status.
 - Mieszkaniec widzi stan swoich zgłoszeń w zakładce **Zgłoszenia** (zaplanowane / do doprecyzowania / czeka / zatwierdzone / odrzucone).
 
+### Plan ochrony przed hałasem (RAG, v2)
+Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hałasu chatbot dołącza **osobisty plan ochrony** oparty na **bazie wiedzy** (Retrieval-Augmented Generation). Model nie wymyśla porad — układa plan wyłącznie z wybranych, sprawdzonych wpisów i podaje przy każdym kroku ich numery.
+- **Baza wiedzy** (`backend/src/protection/knowledge-base.ts`): ok. 20 krótkich porad PL / EN / UA ze źródłami (zalecenia WHO 1999 i 2009, art. 51 Kodeksu wykroczeń, Straż Miejska 986, akustyka budowlana, norma EN 352…) i tagami: typ hałasu, noc / dzień, w budynku / na zewnątrz, zaplanowane wydarzenie, horyzont (*teraz* / *na noc* / *jeśli się powtarza*). Przy starcie backend kopiuje plik do tabeli `kb_entries` (wpisy usunięte z pliku znikają z bazy) — zmiana porad = edycja pliku i restart.
+- **Retrieval** (`protection/kb-schema.ts`): ranking hybrydowy w PostgreSQL — dopasowanie tagów do zgłoszenia (typ hałasu, cisza nocna 22–6, miejsce, wydarzenie) + wyszukiwanie pełnotekstowe (`tsvector`, rdzenie słów z treści zgłoszenia) + premia z ocen użytkowników. Do planu trafiają najlepsze wpisy, maks. 2 na horyzont.
+- **Kontekst:** poziom hałasu z najbliższego aktywnego czujnika (do 800 m, odczyt do 15 min), a gdy go brak — typowy poziom dla rodzaju hałasu; koniec trwającego wydarzenia.
+- **Generation** (`protection/plan-llm.ts`): gdy działa LLM, model dostaje kontekst i ponumerowane wpisy i zwraca JSON z krokami w języku użytkownika. Odpowiedź jest sprawdzana (znane horyzonty, długość, **każdy krok musi wskazywać istniejący wpis**); w przeciwnym razie (lub bez klucza) plan z reguł — każdy wpis to jeden krok.
+- **Kalkulator ekspozycji** (frontend, `lib/exposure.ts`): przełączniki środków (zamknięte okno −15 dB, pokój po cichej stronie −7 dB, zatyczki −20 dB, szum — maskuje) przeliczają szacowany poziom przy uchu i porównują go z zaleceniem WHO (30 dB nocą w sypialni, 35 dB w dzień). Środki polecone w planie są zaznaczone na start. To przybliżenie, nie pomiar.
+- **Oceny 👍 / 👎** pod planem (`POST /protection/feedback`, tabela `kb_feedback`) zmieniają ranking wpisów; administrator widzi bazę wiedzy z liczbą ocen w zakładce **Administracja**.
+
 ### Głos
 - W oknie czatu przycisk **„Mów zamiast pisać”** (rozpoznawanie mowy, Web Speech API, `pl-PL`) i opcja **„Czytaj odpowiedzi”** (synteza mowy). Działa w przeglądarkach z obsługą Web Speech API (Chrome / Edge / Safari); w pozostałych przycisk jest ukryty.
 
@@ -148,8 +159,8 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - Ograniczenia: punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
 
 ## Testy i CI
-- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
-- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`) i sieci dróg. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
+- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, bazę wiedzy i plan ochrony przed hałasem, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
+- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, plan ochrony i jego oceny, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`) i sieci dróg. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
 - **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`).
 - **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
 - Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
