@@ -1,11 +1,13 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import type { NoiseType, Setting } from '../chatbot/analysis';
+import { LlmService } from '../chatbot/llm.service';
 import type { CityEvent } from '../city-events/city-events.service';
 import { DbService } from '../db/db.service';
 import type { Lang } from '../i18n/i18n';
 import { KB_SCHEMA_SQL, KB_UPSERT_SQL, kbSearchSql } from './kb-schema';
 import { Horizon, KNOWLEDGE_BASE, Measure } from './knowledge-base';
 import { isNight, pickEntries, PlanStep, recommendedMeasures, rulesSteps, ScoredEntry, toTsQuery, TYPICAL_DB } from './plan';
+import { buildPlanMessages, validatePlan } from './plan-llm';
 
 // Czujnik "w pobliżu": do 800 m od miejsca zgłoszenia, z odczytem nie starszym niż 15 min
 const SENSOR_RADIUS_M = 800;
@@ -54,7 +56,10 @@ export interface KbListItem {
 export class ProtectionService implements OnModuleInit {
   private readonly log = new Logger(ProtectionService.name);
 
-  constructor(private db: DbService) {}
+  constructor(
+    private db: DbService,
+    private llm: LlmService,
+  ) {}
 
   /** Przy starcie: tabele bazy wiedzy + synchronizacja wpisów z pliku knowledge-base.ts (usuwa też wpisy skasowane z pliku). */
   async onModuleInit() {
@@ -75,8 +80,8 @@ export class ProtectionService implements OnModuleInit {
 
   /**
    * RAG: (1) kontekst zgłoszenia — noc, poziom hałasu z najbliższego czujnika, koniec wydarzenia;
-   * (2) wyszukanie wpisów bazy wiedzy (tagi + pełnotekstowo + oceny); (3) plan z reguł (każdy wpis = krok).
-   * Błąd nigdy nie psuje zgłoszenia: wywołujący dostaje wtedy null.
+   * (2) wyszukanie wpisów bazy wiedzy (tagi + pełnotekstowo + oceny); (3) plan — z LLM, który układa wpisy w kroki,
+   * albo z reguł (każdy wpis = krok). Błąd nigdy nie psuje zgłoszenia: wywołujący dostaje wtedy null.
    */
   async buildPlan(input: PlanInput, lang: Lang): Promise<ProtectionPlan> {
     const noiseType: NoiseType = input.noiseType ?? 'other';
@@ -94,7 +99,28 @@ export class ProtectionService implements OnModuleInit {
     ]);
     const entries = pickEntries(ranked);
 
-    const steps = rulesSteps(entries);
+    let steps: PlanStep[] | null = null;
+    if (this.llm.enabled && entries.length > 0) {
+      const endsAt = input.event
+        ? new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit' }).format(input.event.endTime)
+        : '';
+      const messages = buildPlanMessages(
+        {
+          noiseType,
+          night,
+          outdoorDb,
+          levelFrom: sensor ? `sensor "${sensor.name}", ${Math.round(sensor.distanceM)} m away` : 'typical level for this noise type',
+          setting: input.setting,
+          event: input.event ? { title: input.event.title, endsAt } : null,
+        },
+        entries,
+        lang,
+      );
+      steps = validatePlan(await this.llm.completeJson(messages, 600), entries.map((e) => e.id));
+      if (!steps) this.log.warn('Plan z LLM niedostępny lub niepoprawny; używam planu z reguł');
+    }
+    const composedBy = steps ? 'llm' : 'rules';
+    steps ??= rulesSteps(entries);
 
     // źródła w kolejności pierwszego użycia w krokach (numeracja [1], [2]… na froncie)
     const usedIds = [...new Set(steps.flatMap((s) => s.sources))];
@@ -108,7 +134,7 @@ export class ProtectionService implements OnModuleInit {
       steps,
       sources: usedIds.map((id) => ({ id, title: byId.get(id)!.title, source: byId.get(id)!.source })),
       measures: recommendedMeasures(entries),
-      composedBy: 'rules',
+      composedBy,
     };
   }
 
