@@ -1,14 +1,25 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, ReportStatus, sendReport } from '../api';
+import { ApiError, ProtectionPlan, ReportStatus, sendReport } from '../api';
 import { currentLang, Lang, tk, useI18n } from '../i18n';
 import type { LatLngPoint } from './NoiseMap';
+import ProtectionCard from './ProtectionCard';
 
 /**
  * Wiadomość w czacie. Komunikaty aplikacji zapisujemy jako KLUCZ tłumaczenia (`key`), a nie gotowy tekst —
  * dzięki temu po zmianie języka cała rozmowa (powitanie, błędy) wyświetla się w nowym języku.
  * Tekst użytkownika i odpowiedź serwera (`text`) pokazujemy bez zmian.
+ * Do odpowiedzi na zgłoszenie hałasu dołączony jest plan ochrony (`protection`) z id zgłoszenia (do oceny planu).
  */
-type Msg = { id: number; from: 'user' | 'bot'; text?: string; key?: string; status?: ReportStatus; tips?: string[] };
+type Msg = {
+  id: number;
+  from: 'user' | 'bot';
+  text?: string;
+  key?: string;
+  status?: ReportStatus;
+  tips?: string[];
+  reportId?: number;
+  protection?: ProtectionPlan | null;
+};
 
 const GREETING: Msg = {
   id: 0,
@@ -145,7 +156,14 @@ export default function ChatPanel({ open, onOpenChange, pickMode, onPickModeChan
     setBusy(true);
     try {
       const result = await sendReport(message, reportPoint.lat, reportPoint.lng);
-      push({ from: 'bot', text: result.reply, status: result.status, tips: result.tips });
+      push({
+        from: 'bot',
+        text: result.reply,
+        status: result.status,
+        tips: result.tips,
+        reportId: result.id,
+        protection: result.protection,
+      });
       if (speakReplies) speak(result.reply);
       onClearPoint(); // kolejne zgłoszenie wymaga ponownego wskazania miejsca
     } catch (err) {
@@ -193,7 +211,7 @@ export default function ChatPanel({ open, onOpenChange, pickMode, onPickModeChan
           {messages.map((m) => (
             <div key={m.id} className={m.from === 'user' ? 'flex justify-end' : 'flex'}>
               <div
-                className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
+                className={`${m.protection ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 text-sm ${
                   m.from === 'user' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-800'
                 }`}
               >
@@ -203,7 +221,10 @@ export default function ChatPanel({ open, onOpenChange, pickMode, onPickModeChan
                   </span>
                 )}
                 <p className="whitespace-pre-wrap">{m.key ? t(m.key) : m.text}</p>
-                {m.tips && m.tips.length > 0 && (
+                {/* plan ochrony zastępuje krótkie porady; porady zostają, gdy planu nie ma */}
+                {m.protection && m.reportId ? (
+                  <ProtectionCard plan={m.protection} reportId={m.reportId} />
+                ) : m.tips && m.tips.length > 0 && (
                   <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-600">
                     {m.tips.map((tip) => (
                       <li key={tip}>{tip}</li>

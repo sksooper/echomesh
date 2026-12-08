@@ -25,6 +25,36 @@ export type ReportResult = {
   reply: string;
   tips: string[];
   matchedEvent: { id: number; title: string } | null;
+  /** Plan ochrony przed hałasem z bazy wiedzy (null, gdy treść nie opisuje hałasu). */
+  protection: ProtectionPlan | null;
+};
+
+/** Środek ochrony, który kalkulator przelicza na decybele. */
+export type Measure = 'window' | 'room' | 'earplugs' | 'whiteNoise';
+export type Horizon = 'now' | 'tonight' | 'recurring';
+
+/** Plan ochrony przed hałasem (RAG: wpisy bazy wiedzy ułożone w kroki przez LLM albo reguły). */
+export type ProtectionPlan = {
+  outdoorDb: number;
+  level: { kind: 'sensor'; sensorName: string; distanceM: number } | { kind: 'typical' };
+  setting: 'outdoor' | 'indoor' | null;
+  night: boolean;
+  event: { title: string; endsAt: string } | null;
+  steps: { horizon: Horizon; text: string; sources: string[] }[];
+  sources: { id: string; title: string; source: string }[];
+  measures: Measure[];
+  composedBy: 'llm' | 'rules';
+};
+
+/** Wpis bazy wiedzy z ocenami użytkowników (panel administratora). */
+export type KbEntry = {
+  id: string;
+  horizon: Horizon;
+  noiseTypes: string[];
+  title: string;
+  source: string;
+  helpful: number;
+  notHelpful: number;
 };
 
 export type RoutePoint = { lat: number; lng: number };
@@ -264,6 +294,11 @@ export const getMe = () => req<User>('/auth/me');
 
 export const sendReport = (message: string, lat: number, lng: number) =>
   req<ReportResult>('/chat/report', { method: 'POST', body: JSON.stringify({ message, lat, lng }) });
+
+export const sendPlanFeedback = (reportId: number, helpful: boolean, entryIds: string[]) =>
+  req<{ ok: true }>('/protection/feedback', { method: 'POST', body: JSON.stringify({ reportId, helpful, entryIds }) });
+
+export const getKnowledgeBase = () => req<KbEntry[]>('/protection/kb');
 
 export const getMyReports = () => req<MyReport[]>('/chat/reports/mine');
 
