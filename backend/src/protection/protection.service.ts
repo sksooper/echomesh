@@ -3,15 +3,12 @@ import type { NoiseType, Setting } from '../chatbot/analysis';
 import { LlmService } from '../chatbot/llm.service';
 import type { CityEvent } from '../city-events/city-events.service';
 import { DbService } from '../db/db.service';
+import { nearestSensor } from '../sensors/nearest-sensor';
 import type { Lang } from '../i18n/i18n';
 import { KB_SCHEMA_SQL, KB_UPSERT_SQL, kbSearchSql } from './kb-schema';
 import { Horizon, KNOWLEDGE_BASE, Measure } from './knowledge-base';
 import { isNight, pickEntries, PlanStep, recommendedMeasures, rulesSteps, ScoredEntry, toTsQuery, TYPICAL_DB } from './plan';
 import { buildPlanMessages, validatePlan } from './plan-llm';
-
-// Czujnik "w pobliżu": do 800 m od miejsca zgłoszenia, z odczytem nie starszym niż 15 min
-const SENSOR_RADIUS_M = 800;
-const SENSOR_FRESH_MIN = 15;
 
 /** Plan ochrony przed hałasem dołączany do odpowiedzi chatbota. */
 export interface ProtectionPlan {
@@ -86,7 +83,7 @@ export class ProtectionService implements OnModuleInit {
   async buildPlan(input: PlanInput, lang: Lang): Promise<ProtectionPlan> {
     const noiseType: NoiseType = input.noiseType ?? 'other';
     const night = isNight(input.occurredAt);
-    const sensor = await this.nearestSensor(input.lat, input.lng);
+    const sensor = await nearestSensor(this.db, input.lat, input.lng);
     const outdoorDb = sensor ? Math.max(sensor.db, 0) : TYPICAL_DB[noiseType];
     const event = input.event ? { title: input.event.title, endsAt: input.event.endTime.toISOString() } : null;
 
@@ -163,22 +160,5 @@ export class ProtectionService implements OnModuleInit {
        GROUP BY k.id
        ORDER BY array_position(ARRAY['now', 'tonight', 'recurring'], k.horizon), k.id`,
     );
-  }
-
-  /** Najbliższy aktywny czujnik ze świeżym odczytem w promieniu SENSOR_RADIUS_M (albo null). */
-  private async nearestSensor(lat: number, lng: number) {
-    const [row] = await this.db.query<{ name: string; db: number; distanceM: number }>(
-      `SELECT s.name, m.db_level::float8 AS db,
-              ST_Distance(s.location::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) AS "distanceM"
-       FROM sensors s
-       JOIN LATERAL (SELECT db_level, "timestamp" FROM measurements WHERE sensor_id = s.id ORDER BY "timestamp" DESC LIMIT 1) m ON true
-       WHERE s.status = 'active'
-         AND m."timestamp" > now() - make_interval(mins => $3)
-         AND ST_DWithin(s.location::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $4)
-       ORDER BY "distanceM"
-       LIMIT 1`,
-      [lng, lat, SENSOR_FRESH_MIN, SENSOR_RADIUS_M],
-    );
-    return row ?? null;
   }
 }

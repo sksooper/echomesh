@@ -10,9 +10,10 @@ import { ProtectionModule } from './protection/protection.module';
 import { RoutesModule } from './routes/routes.module';
 import { SensorsModule } from './sensors/sensors.module';
 import { StatsModule } from './stats/stats.module';
+import { TransitModule } from './transit/transit.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
-  imports: [DbModule, HealthModule, SensorsModule, MeasurementsModule, AlertsModule, CityEventsModule, UsersModule, AuthModule, ChatbotModule, ProtectionModule, RoutesModule, StatsModule],
+  imports: [DbModule, HealthModule, SensorsModule, MeasurementsModule, AlertsModule, CityEventsModule, UsersModule, AuthModule, ChatbotModule, ProtectionModule, RoutesModule, StatsModule, TransitModule],
 })
 export class AppModule {}

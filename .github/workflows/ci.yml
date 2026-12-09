@@ -77,6 +77,9 @@ jobs:
       - name: Seed test road network (instead of OpenStreetMap import)
         run: docker compose exec -T backend npm run seed:test-roads
 
+      - name: Seed test timetable (instead of GTFS import)
+        run: docker compose exec -T backend npm run seed:test-transit
+
       - name: Run integration tests
         run: docker compose exec -T backend npm run test:int
 
