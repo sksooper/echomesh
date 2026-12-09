@@ -1,0 +1,17 @@
+# Obraz produkcyjny frontendu: zbudowana aplikacja (pliki statyczne) + serwer Caddy, który ją serwuje,
+# przekazuje /api/* do backendu i sam załatwia certyfikat HTTPS (Let's Encrypt). Konfiguracja: cloud/Caddyfile.
+# Etap 1: build aplikacji (Vite)
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+# API pod tym samym adresem co strona (https://domena/api/...) — obraz nie zależy od domeny, nie ma też CORS
+ARG VITE_API_URL=/api
+ENV VITE_API_URL=$VITE_API_URL
+RUN npm run build
+
+# Etap 2: Caddy z gotowymi plikami w /srv
+FROM caddy:2-alpine
+COPY --from=build /app/dist /srv
+EXPOSE 80 443

@@ -1,2 +1,5 @@
+# Nie kopiujemy do obrazu lokalnych zależności ani starych wyników kompilacji
 node_modules
 dist
+*.tsbuildinfo
+.env
