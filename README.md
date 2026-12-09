@@ -46,6 +46,9 @@ Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie
 | GET | `/chat/reports/mine` | własne zgłoszenia użytkownika ze statusami |
 | GET | `/chat/reports?review=pending` | kolejka moderacji (z treścią zgłoszeń) — **analityk** |
 | POST | `/routes/walk` | najkrótsza trasa piesza `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
+| GET | `/transit/stops` | przystanki komunikacji miejskiej (z importu GTFS) |
+| GET | `/transit/stops/:id/departures` | najbliższe odjazdy z przystanku (3 h) + hałas komunikacji w tej godzinie i najbliższy czujnik + ważność rozkładu |
+| GET | `/transit/segments` | odcinki tras między przystankami z liczbą przejazdów tramwajów i autobusów (3 typy dni × 24 h) |
 | POST | `/routes/quiet` | cicha trasa pieszo lub rowerem + najkrótsza do porównania `{ mode?, from, to, sensitivity?, maxDetour? }` → `{ mode, quiet, direct, detourLimited, … }` |
 | GET | `/stats/kpi?hours=24` | wskaźniki KPI: średni hałas, czujniki online, anomalie, godzina szczytu — **analityk** |
 | GET | `/stats/hourly?hours=24&sensorId=1` | średnie godzinowe per czujnik (dane do wykresu) — **analityk** |
@@ -87,7 +90,7 @@ Karty czujników na stronie głównej odświeżają się co 5 s. Odczyt starszy 
 - Mapa: Leaflet + kafelki OpenStreetMap (© autorzy OpenStreetMap, ODbL). Znaczniki czujników mają kolor wg poziomu dB i pulsują, gdy odczyt jest świeży; szary = brak odczytu lub starszy niż 60 min.
 - Kliknięcie czujnika na mapie lub na liście zaznacza go po obu stronach i przesuwa mapę.
 - Mapa termiczna: obraz rysowany na `<canvas>` z modelu IDW — `idw = Σ(dB/d²) / Σ(1/d²)` — zmieszanego z tłem 50 dB; wpływ czujnika wygasa płynnie do 1500 m (`lib/noise-model.ts`, `lib/heatmap.ts`).
-- Warstwy (czujniki / mapa termiczna) można wyłączać w prawym górnym rogu mapy; legenda jest w lewym dolnym rogu.
+- Warstwy (czujniki / mapa termiczna / wydarzenia / zgłoszenia / hałas komunikacji / przystanki) można włączać i wyłączać w prawym górnym rogu mapy; legenda jest w lewym dolnym rogu.
 
 ## Wydarzenia miejskie (CityEvents)
 - Strefa wydarzenia to koło o promieniu `EVENT_RADIUS_M` (domyślnie 300 m) wokół punktu. Na mapie: trwające = fioletowa pełna linia, zaplanowane = szara przerywana.
@@ -158,11 +161,17 @@ Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hała
 - **Rowerem (v2):** przy imporcie każdy odcinek dostaje z tagów OSM (`scripts/bike.ts`, testy `bike.test.ts`): `foot` (czy pieszo), `bike_forward` / `bike_backward` (czy rowerem w kierunku rysowania drogi i pod prąd — ulice jednokierunkowe, ronda, kontrapasy `oneway:bicycle=no` / `cycleway=opposite_lane`) oraz `bike_factor` — „wygodę” jako mnożnik długości: droga rowerowa lub pas rowerowy 1,0–1,05, osiedlowa 1,2, ruchliwa `primary` 1,8, chodnik z pozwoleniem dla rowerów 1,4; schody i `bicycle=no/dismount` wykluczone. Trasa rowerowa to Dijkstra po grafie **skierowanym** (`cost` / `reverse_cost`, −1 = zakaz), więc unika jazdy pod prąd i woli drogi rowerowe; czas liczony dla 15 km/h (pieszo 5 km/h). Kolumny są dopisywane do istniejącej tabeli (`ALTER … ADD COLUMN IF NOT EXISTS`, także przy starcie backendu), ale **drogi rowerowe pojawiają się dopiero po ponownym `npm run import:osm`**.
 - Ograniczenia: punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
 
+## Komunikacja miejska (GTFS, v2)
+- **Import rozkładu MPK** (wymaga internetu w kontenerze): `docker compose exec backend npm run import:gtfs`. Skrypt pyta API otwartych danych Wrocławia (`api.open-data.cui.wroclaw.pl/od2/6/` — lista archiwów GTFS publikowanych co tydzień, często z wyprzedzeniem), pobiera najnowsze po kolei i wybiera to, które **obowiązuje dzisiaj** (daty z `feed_info.txt` / `calendar.txt`). Gdy w bazie jest już ten sam plik, kończy się od razu — można go więc uruchamiać codziennie; `-- --force` wymusza ponowny import. Bez internetu można podać plik: `docker compose cp gtfs.zip backend:/tmp/gtfs.zip`, potem `docker compose exec backend npm run import:gtfs -- /tmp/gtfs.zip`. Import zastępuje poprzedni rozkład w jednej transakcji.
+- **Przetwarzanie** (`backend/src/transit/`): własny czytnik ZIP (`zip.ts`, bez zależności) i parser CSV; `gtfs.ts` buduje z `stops / routes / trips / stop_times / calendar / shapes` trzy tabele: `transit_stops`, `transit_departures` (linia, kierunek, minuta odjazdu, maska dni tygodnia — ten sam odjazd z różnych dni to jeden wiersz) i `transit_segments` (odcinek między kolejnymi przystankami, wycięty z kształtu trasy i uproszczony algorytmem Douglasa-Peuckera, z liczbą przejazdów tramwajów i autobusów w każdej godzinie dnia roboczego, soboty i niedzieli). Wyjątki z `calendar_dates.txt` (święta) są pomijane — liczymy „typowy tydzień”; po terminie ważności rozkład nadal działa w ten sposób, a interfejs o tym ostrzega.
+- **Hałas komunikacji** (`transit/noise.ts`, `frontend/src/lib/transit-noise.ts`): uproszczony model energetyczny `LAeq,1h = 10·log10((n_tramw·10^(84/10) + n_autob·10^(80/10)) / 3600)` — każdy przejazd to porcja energii o poziomie SEL (ok. 84 dB tramwaj, 80 dB autobus, ok. 10 m od toru). Np. 20 tramwajów na godzinę ≈ 61 dB. To szacunek do porównywania ulic i godzin (bez samochodów), a nie pomiar.
+- **Na mapie:** warstwa **„Hałas komunikacji”** — odcinki tras w kolorach skali dB (tramwaje grubszą linią) dla wybranego typu dnia i godziny (suwak w panelu warstw; domyślnie teraz); warstwa **„Przystanki”** (widoczna po przybliżeniu) — kliknięcie przystanku pokazuje najbliższe odjazdy z liniami i kierunkami, hałas komunikacji w tej godzinie i odczyt najbliższego czujnika (do 300 m). Obie warstwy są domyślnie wyłączone, a dane pobierane przy pierwszym włączeniu.
+
 ## Testy i CI
-- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, bazę wiedzy i plan ochrony przed hałasem, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
-- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, plan ochrony i jego oceny, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`) i sieci dróg. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
-- **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`).
-- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
+- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, bazę wiedzy i plan ochrony przed hałasem, czytnik ZIP, parser GTFS i wybór obowiązującego archiwum z API, model hałasu komunikacji, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
+- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, plan ochrony i jego oceny, przystanki i odjazdy z GTFS, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`), sieci dróg i rozkładu jazdy. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
+- **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`). Podobnie `npm run seed:test-transit` tworzy mały testowy rozkład (3 przystanki, tramwaj i autobus przez całą dobę) — tylko gdy nie zaimportowano prawdziwego.
+- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg i rozkład jazdy, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
 - Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
 
 ## Ciche trasy
@@ -197,6 +206,7 @@ Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hała
 |---|---|
 | Pierwsze uruchomienie | `Copy-Item .env.example .env` (w `.env`: `SEED_DEMO_USERS=true`), potem `docker compose up -d --build` |
 | Import dróg dla tras (raz) | `docker compose exec backend npm run import:osm` |
+| Import / odświeżenie rozkładu MPK | `docker compose exec backend npm run import:gtfs` |
 | Dane na żywo (symulator) | `.\scripts\simulate.ps1` (w drugim oknie PowerShell) |
 | Test dymny całego systemu | `.\scripts\smoke-test.ps1` (z zgłoszeniem i moderacją: `-WithChat`) |
 | Testy jednostkowe backendu | `docker compose exec backend npm test` |
@@ -206,6 +216,6 @@ Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hała
 | Stan kontenerów / logi | `docker compose ps` / `docker compose logs -f backend` |
 | Zmiana `.env` | `docker compose up -d --force-recreate backend` |
 | Zmiana zależności | `docker compose up -d --build -V backend` (lub `frontend`) |
-| Pełny reset bazy (kasuje dane i drogi!) | `docker compose down -v`, potem `up -d` i ponownie `import:osm` |
+| Pełny reset bazy (kasuje dane, drogi i rozkład!) | `docker compose down -v`, potem `up -d` i ponownie `import:osm` oraz `import:gtfs` |
 | Zajrzeć do bazy | `docker compose exec db psql -U echomesh -d echomesh -c "\dt"` |
 
