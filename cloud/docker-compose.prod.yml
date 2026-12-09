@@ -1,0 +1,73 @@
+# Produkcja (AWS EC2): gotowe obrazy z GitHub Container Registry, bez montowania kodu i bez hot reload.
+# Na serwerze ten plik leży w ~/echomesh razem z Caddyfile, init.sql, simulate.sh, deploy.sh i .env
+# (wszystko poza .env kopiuje tam workflow CD). Uruchamia go skrypt deploy.sh.
+# Zmienne do nadpisania (np. przy próbie lokalnej — cloud/README.md): IMAGE_REPO, IMAGE_TAG, ENV_FILE,
+# INIT_SQL, SIMULATE_SH, CADDYFILE, HTTP_PORT, HTTPS_PORT. Domyślne wartości pasują do serwera.
+name: echomesh
+
+services:
+  db:
+    image: pgrouting/pgrouting-extra:16-3.5-4.0
+    env_file: ${ENV_FILE:-.env}
+    restart: unless-stopped
+    # mały serwer (1–2 GB RAM): skromniejsze bufory PostgreSQL
+    command: postgres -c shared_buffers=128MB -c work_mem=16MB -c maintenance_work_mem=64MB -c max_connections=40
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ${INIT_SQL:-./init.sql}:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+    # bez "ports": baza jest dostępna tylko w wewnętrznej sieci Dockera
+
+  backend:
+    image: ${IMAGE_REPO:-ghcr.io/sksooper/echomesh}/backend:${IMAGE_TAG:-latest}
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      NODE_OPTIONS: --max-old-space-size=384
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health | grep -q '\"status\":\"ok\"'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+
+  web:
+    image: ${IMAGE_REPO:-ghcr.io/sksooper/echomesh}/web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Ustaw DOMAIN w pliku .env}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data     # certyfikaty — muszą przetrwać restart (limity Let's Encrypt)
+      - caddy_config:/config
+    depends_on:
+      backend: { condition: service_healthy }
+
+  # Symulator czujników (dane "na żywo" do prezentacji). Włączany przez COMPOSE_PROFILES=demo w .env.
+  simulator:
+    image: curlimages/curl:8.11.1
+    profiles: [demo]
+    restart: unless-stopped
+    # tr usuwa ewentualne końce linii z Windows (CRLF) — skrypt działa też przy próbie lokalnej
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /simulate.sh | sh"]
+    environment:
+      API: http://backend:3000
+      INTERVAL: "10"
+    volumes:
+      - ${SIMULATE_SH:-./simulate.sh}:/simulate.sh:ro
+    depends_on:
+      backend: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

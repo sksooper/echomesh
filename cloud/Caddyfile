@@ -1,0 +1,25 @@
+# Caddy: HTTPS (automatyczny certyfikat Let's Encrypt dla domeny z $DOMAIN), frontend i API pod jednym adresem.
+{$DOMAIN} {
+	# kompresja — np. odcinki komunikacji miejskiej (ok. 1,5 MB JSON) przesyłają się kilka razy szybciej
+	encode zstd gzip
+
+	# API: /api/sensors -> http://backend:3000/sensors
+	handle_path /api/* {
+		reverse_proxy backend:3000
+	}
+
+	# frontend (SPA): nieznane ścieżki -> index.html
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
