@@ -1,0 +1,140 @@
+name: CD
+
+# Ciągłe wdrażanie: po ZIELONYM przebiegu CI na gałęzi main budujemy obrazy Dockera, publikujemy je
+# w GitHub Container Registry, wdrażamy na AWS EC2, sprawdzamy działanie przez HTTPS i w razie problemu wycofujemy.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # ręczne wdrożenie bieżącego main (zakładka Actions -> CD -> Run workflow)
+
+# jedno wdrożenie naraz; kolejne czeka, zamiast przerywać trwające
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_REPO: ghcr.io/${{ github.repository }}
+  # commit, który przeszedł CI (przy ręcznym uruchomieniu — bieżący main)
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  build:
+    name: Build and push Docker images
+    # tylko po udanym CI uruchomionym przez push (nie przez pull request)
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Image tag (short commit hash)
+        id: tag
+        run: echo "tag=${SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile.prod
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}/backend:${{ steps.tag.outputs.tag }}
+            ${{ env.IMAGE_REPO }}/backend:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Web image (frontend + Caddy)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile.prod
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}/web:${{ steps.tag.outputs.tag }}
+            ${{ env.IMAGE_REPO }}/web:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  deploy:
+    name: Deploy to AWS EC2
+    needs: build
+    runs-on: ubuntu-latest
+    # środowisko "production": historia wdrożeń i link do aplikacji na stronie repozytorium
+    environment:
+      name: production
+      url: https://${{ vars.DOMAIN }}
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      SSH_TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Set up SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host ec2\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n' "${{ secrets.EC2_HOST }}" "${{ secrets.EC2_USER }}" > ~/.ssh/config
+
+      - name: Upload server files
+        run: |
+          scp -q cloud/docker-compose.prod.yml cloud/Caddyfile cloud/deploy.sh ec2:echomesh/
+          scp -q db/init.sql scripts/simulate.sh ec2:echomesh/
+
+      - name: Deploy
+        id: deploy
+        run: |
+          # serwer loguje się do rejestru tymczasowym tokenem tego przebiegu (przekazanym przez stdin, nie w poleceniu)
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh ec2 "docker login ghcr.io -u '${{ github.actor }}' --password-stdin" >/dev/null
+          trap 'ssh ec2 "docker logout ghcr.io" >/dev/null' EXIT
+          ssh ec2 "bash echomesh/deploy.sh '${TAG}'"
+
+      - name: Smoke test over HTTPS
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          # pierwszy start może jeszcze pobierać certyfikat — próbujemy do 3 minut
+          for i in $(seq 1 18); do
+            if curl -fsS --max-time 10 "https://${DOMAIN}/api/health" | grep -q '"status":"ok"' \
+              && curl -fsS --max-time 10 "https://${DOMAIN}/" | grep -q 'id="root"'; then
+              echo "OK: https://${DOMAIN} (wersja ${TAG})"
+              exit 0
+            fi
+            echo "Próba $i: aplikacja jeszcze nie odpowiada, czekam 10 s…"
+            sleep 10
+          done
+          echo "Aplikacja nie odpowiada przez HTTPS."
+          exit 1
+
+      - name: Roll back to previous version
+        if: failure() && steps.deploy.outcome == 'success'
+        run: ssh ec2 "bash echomesh/deploy.sh --rollback"
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Wdrożenie ${TAG}: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Aplikacja: https://${{ vars.DOMAIN }}" >> "$GITHUB_STEP_SUMMARY"
