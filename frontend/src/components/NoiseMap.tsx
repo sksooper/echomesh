@@ -1,19 +1,24 @@
 import { useEffect, useRef } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { AlertItem, CityEvent, QuietRoute, Sensor } from '../api';
+import { AlertItem, CityEvent, getStopDepartures, QuietRoute, Sensor, TransitSegment, TransitStop } from '../api';
 import { t, useI18n } from '../i18n';
 import { formatDb } from '../lib/format';
-import { renderHeat } from '../lib/heatmap';
+import { dbToRgb, renderHeat } from '../lib/heatmap';
 import { noiseBand } from '../lib/noise';
 import { isSameRoute } from '../lib/route';
+import { stopPopup, stopPopupMessage } from '../lib/stop-popup';
 import { formatRange, timeAgo } from '../lib/time';
+import { TransitTime, transitLeq, vehiclesAt } from '../lib/transit-noise';
 
 export type LatLngPoint = { lat: number; lng: number };
 /** Prośba o przesunięcie mapy; `n` rośnie przy każdym kliknięciu, więc ten sam punkt można pokazać ponownie. */
 export type MapFocus = LatLngPoint & { n: number };
 
-export type Layers = { sensors: boolean; heat: boolean; events: boolean; reports: boolean };
+export type Layers = { sensors: boolean; heat: boolean; events: boolean; reports: boolean; transit: boolean; stops: boolean };
+
+// Przystanki rysujemy dopiero po przybliżeniu — przy widoku całego miasta byłoby ich za dużo (ok. 2,5 tys.)
+const STOPS_MIN_ZOOM = 15;
 
 const WROCLAW: L.LatLngTuple = [51.1079, 17.0385];
 // Podpis licencji OpenStreetMap w aktualnym języku (wymagany przez warunki korzystania z kafelków)
@@ -47,6 +52,19 @@ const EVENT_UPCOMING: L.CircleMarkerOptions = {
   fillOpacity: 0.06,
 };
 
+// Podpowiedź odcinka warstwy "Hałas komunikacji": liczba przejazdów w wybranej godzinie i szacowany poziom
+function segmentTooltip(segment: TransitSegment, time: TransitTime) {
+  const { trams, buses } = vehiclesAt(segment, time);
+  const db = transitLeq(trams, buses);
+  const el = document.createElement('div');
+  el.textContent = t('Tramwaje: {trams}/h, autobusy: {buses}/h · ok. {db} dB', {
+    trams,
+    buses,
+    db: db === null ? '—' : Math.round(db),
+  });
+  return el;
+}
+
 function eventTooltip(e: CityEvent) {
   const el = document.createElement('div');
   el.textContent = `${e.title} · ${e.active ? t('trwa') : t('zaplanowane')} · ${formatRange(e.startTime, e.endTime)}`;
@@ -72,6 +90,10 @@ type Props = {
   routeFrom: LatLngPoint | null;
   routeTo: LatLngPoint | null;
   route: QuietRoute | null;
+  /** Komunikacja miejska (null = jeszcze nie pobrano, bo warstwa nie była włączona). */
+  transitSegments: TransitSegment[] | null;
+  transitTime: TransitTime;
+  stops: TransitStop[] | null;
 };
 
 export default function NoiseMap({
@@ -90,6 +112,9 @@ export default function NoiseMap({
   routeFrom,
   routeTo,
   route,
+  transitSegments,
+  transitTime,
+  stops,
 }: Props) {
   // język w zależnościach efektów: po jego zmianie podpowiedzi na mapie budują się od nowa
   const { lang } = useI18n();
@@ -116,6 +141,16 @@ export default function NoiseMap({
   onPickRef.current = onPick;
   const reportMarkerRef = useRef<L.Marker | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null); // znaczniki A / B i linia trasy
+  // komunikacja miejska: tysiące linii i punktów rysujemy na <canvas> (dużo szybciej niż osobne elementy SVG)
+  const canvasRef = useRef<L.Canvas | null>(null);
+  const stopsCanvasRef = useRef<L.Canvas | null>(null);
+  const transitGroupRef = useRef<L.LayerGroup | null>(null);
+  const transitLines = useRef<{ segment: TransitSegment; line: L.Polyline }[]>([]);
+  const transitTimeRef = useRef(transitTime);
+  transitTimeRef.current = transitTime;
+  const stopsGroupRef = useRef<L.LayerGroup | null>(null);
+  const stopsLayerRef = useRef(layers.stops);
+  stopsLayerRef.current = layers.stops;
 
   // 1) jednorazowa inicjalizacja mapy
   useEffect(() => {
@@ -126,7 +161,19 @@ export default function NoiseMap({
     eventGroupRef.current = L.layerGroup().addTo(map);
     reportGroupRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
+    canvasRef.current = L.canvas({ padding: 0.5 });
+    // przystanki na osobnym płótnie w warstwie znaczników — zawsze nad liniami komunikacji
+    stopsCanvasRef.current = L.canvas({ padding: 0.5, pane: 'markerPane' });
+    transitGroupRef.current = L.layerGroup();
+    stopsGroupRef.current = L.layerGroup();
     mapRef.current = map;
+    // przystanki: widoczne tylko po przybliżeniu (i gdy warstwa jest włączona)
+    map.on('zoomend', () => {
+      const group = stopsGroupRef.current;
+      if (!group) return;
+      if (stopsLayerRef.current && map.getZoom() >= STOPS_MIN_ZOOM) group.addTo(map);
+      else group.remove();
+    });
     // kliknięcie w tło mapy (lub w strefę wydarzenia) wskazuje miejsce zgłoszenia — tylko w trybie wyboru
     map.on('click', (e) => {
       if (pickModeRef.current) onPickRef.current(e.latlng.lat, e.latlng.lng);
@@ -140,6 +187,11 @@ export default function NoiseMap({
       eventGroupRef.current = null;
       reportGroupRef.current = null;
       routeLayerRef.current = null;
+      canvasRef.current = null;
+      stopsCanvasRef.current = null;
+      transitGroupRef.current = null;
+      transitLines.current = [];
+      stopsGroupRef.current = null;
       reportsKey.current = '';
       attributionRef.current = '';
       reportMarkerRef.current = null;
@@ -330,6 +382,84 @@ export default function NoiseMap({
     if (layers.reports) group.addTo(map);
     else group.remove();
   }, [layers.reports]);
+
+  // 11) warstwa "Hałas komunikacji": linie odcinków między przystankami (tworzone raz, po pobraniu danych)
+  useEffect(() => {
+    const group = transitGroupRef.current;
+    if (!group || !transitSegments) return;
+    group.clearLayers();
+    transitLines.current = transitSegments.map((segment) => ({
+      segment,
+      line: L.polyline(segment.coords, { renderer: canvasRef.current!, lineCap: 'round', interactive: true })
+        // treść podpowiedzi liczona przy najechaniu — zawsze dla aktualnie wybranej godziny
+        .bindTooltip(() => segmentTooltip(segment, transitTimeRef.current), { sticky: true }),
+    }));
+  }, [transitSegments]);
+
+  // 11b) kolor i grubość odcinków dla wybranego typu dnia i godziny; odcinki bez przejazdów chowamy
+  useEffect(() => {
+    const group = transitGroupRef.current;
+    if (!group) return;
+    for (const { segment, line } of transitLines.current) {
+      const { trams, buses } = vehiclesAt(segment, transitTime);
+      const db = transitLeq(trams, buses);
+      if (db === null) {
+        group.removeLayer(line);
+        continue;
+      }
+      line.setStyle({ color: `rgb(${dbToRgb(db).join(',')})`, weight: trams > 0 ? 5 : 3, opacity: 0.85 });
+      group.addLayer(line);
+    }
+  }, [transitSegments, transitTime, lang]);
+
+  // 11c) przełącznik warstwy "Hałas komunikacji"
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = transitGroupRef.current;
+    if (!map || !group) return;
+    if (layers.transit) group.addTo(map);
+    else group.remove();
+  }, [layers.transit]);
+
+  // 12) przystanki: kółka na mapie; kliknięcie pokazuje najbliższe odjazdy i hałas przy przystanku
+  useEffect(() => {
+    const group = stopsGroupRef.current;
+    if (!group || !stops) return;
+    group.clearLayers();
+    for (const stop of stops) {
+      const marker = L.circleMarker([stop.lat, stop.lng], {
+        renderer: stopsCanvasRef.current!,
+        radius: 5,
+        color: '#334155',
+        weight: 2,
+        fillColor: '#ffffff',
+        fillOpacity: 1,
+      })
+        .bindTooltip(stop.name, TOOLTIP)
+        .bindPopup('', { maxWidth: 320 }) // treść ustawia handler kliknięcia poniżej
+        .addTo(group);
+      marker.on('click', () => {
+        if (pickModeRef.current) {
+          marker.closePopup();
+          onPickRef.current(stop.lat, stop.lng); // w trybie wyboru przystanek wskazuje miejsce (jak czujnik)
+          return;
+        }
+        marker.setPopupContent(stopPopupMessage(stop.name, t('Ładowanie odjazdów…')));
+        getStopDepartures(stop.id)
+          .then((data) => marker.setPopupContent(stopPopup(data)))
+          .catch(() => marker.setPopupContent(stopPopupMessage(stop.name, t('Nie udało się pobrać odjazdów.'))));
+      });
+    }
+  }, [stops]);
+
+  // 12b) przełącznik warstwy przystanków (z uwzględnieniem przybliżenia)
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = stopsGroupRef.current;
+    if (!map || !group) return;
+    if (layers.stops && map.getZoom() >= STOPS_MIN_ZOOM) group.addTo(map);
+    else group.remove();
+  }, [layers.stops]);
 
   // 10) trasa: znaczniki A / B, cicha trasa (niebieska) i najkrótsza (szara, przerywana); widok dopasowuje się do obu
   useEffect(() => {

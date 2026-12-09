@@ -1,10 +1,21 @@
 import { useState } from 'react';
+import type { TransitFeed } from '../api';
 import { useI18n } from '../i18n';
 import { HEAT_STOPS } from '../lib/heatmap';
+import type { DayType, TransitTime } from '../lib/transit-noise';
 import Icon from './Icon';
 import type { Layers } from './NoiseMap';
 
-type Props = { layers: Layers; onChange: (layers: Layers) => void };
+type Props = {
+  layers: Layers;
+  onChange: (layers: Layers) => void;
+  /** Warstwa "Hałas komunikacji": wybrany typ dnia i godzina oraz informacja o rozkładzie. */
+  transitTime: TransitTime;
+  onTransitTimeChange: (time: TransitTime) => void;
+  transitFeed: TransitFeed | null;
+  /** Rozkład nie został jeszcze zaimportowany (brak odcinków). */
+  transitEmpty: boolean;
+};
 
 // gradient legendy budujemy z tej samej skali kolorów, której używa mapa termiczna
 const MIN_DB = HEAT_STOPS[0].db;
@@ -13,7 +24,7 @@ const GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(
   (s) => `rgb(${s.rgb.join(',')}) ${((s.db - MIN_DB) / (MAX_DB - MIN_DB)) * 100}%`,
 ).join(', ')})`;
 
-export default function MapOverlay({ layers, onChange }: Props) {
+export default function MapOverlay({ layers, onChange, transitTime, onTransitTimeChange, transitFeed, transitEmpty }: Props) {
   const { t } = useI18n();
   // telefon: warstwy i legenda są schowane pod przyciskiem, żeby nie zasłaniały małej mapy (od sm: zawsze widoczne)
   const [open, setOpen] = useState(false);
@@ -23,6 +34,8 @@ export default function MapOverlay({ layers, onChange }: Props) {
     { key: 'heat', label: t('Mapa termiczna') },
     { key: 'events', label: t('Wydarzenia') },
     { key: 'reports', label: t('Zgłoszenia') },
+    { key: 'transit', label: t('Hałas komunikacji') },
+    { key: 'stops', label: t('Przystanki') },
   ];
 
   return (
@@ -48,6 +61,45 @@ export default function MapOverlay({ layers, onChange }: Props) {
             {t.label}
           </label>
         ))}
+
+        {/* warstwa "Hałas komunikacji": wybór typu dnia i godziny (szacunek z rozkładu jazdy) */}
+        {layers.transit && (
+          <div className="mt-2 w-48 space-y-1 border-t pt-2 text-xs">
+            <select
+              value={transitTime.day}
+              onChange={(e) => onTransitTimeChange({ ...transitTime, day: Number(e.target.value) as DayType })}
+              aria-label={t('Typ dnia')}
+              className="w-full rounded border border-slate-300 bg-white px-1 py-0.5"
+            >
+              <option value={0}>{t('Dzień roboczy')}</option>
+              <option value={1}>{t('Sobota')}</option>
+              <option value={2}>{t('Niedziela')}</option>
+            </select>
+            <label className="flex items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={23}
+                value={transitTime.hour}
+                onChange={(e) => onTransitTimeChange({ ...transitTime, hour: Number(e.target.value) })}
+                aria-label={t('Godzina')}
+                className="min-w-0 flex-1"
+              />
+              <span className="w-10 text-right tabular-nums">{String(transitTime.hour).padStart(2, '0')}:00</span>
+            </label>
+            <p className="whitespace-normal text-slate-500">
+              {transitEmpty
+                ? t('Brak rozkładu jazdy — zaimportuj GTFS (npm run import:gtfs).')
+                : transitFeed?.expired
+                  ? t('Rozkład z okresu {from} – {to}, liczony jako typowy tydzień.', { from: transitFeed.validFrom ?? '?', to: transitFeed.validTo ?? '?' })
+                  : t('Szacunek z rozkładu jazdy: tylko tramwaje i autobusy.')}
+            </p>
+            {layers.stops && <p className="whitespace-normal text-slate-500">{t('Przystanki widać po przybliżeniu mapy.')}</p>}
+          </div>
+        )}
+        {layers.stops && !layers.transit && (
+          <p className="mt-2 w-48 whitespace-normal border-t pt-2 text-xs text-slate-500">{t('Przystanki widać po przybliżeniu mapy.')}</p>
+        )}
       </div>
 
       <div className={`absolute bottom-6 left-3 z-10 w-56 rounded-lg bg-white/95 p-3 text-xs text-slate-600 shadow ${visible}`}>
@@ -75,6 +127,18 @@ export default function MapOverlay({ layers, onChange }: Props) {
           <span className="h-2.5 w-2.5 rounded-sm border-2 border-white bg-pink-600 ring-1 ring-pink-600" />
           {t('zgłoszenie mieszkańca')}
         </div>
+        {layers.transit && (
+          <div className="mt-1 flex items-center gap-2 whitespace-nowrap">
+            <span className="h-1.5 w-4 rounded-full bg-amber-400" />
+            {t('tramwaj (grubsza) / autobus')}
+          </div>
+        )}
+        {layers.stops && (
+          <div className="mt-1 flex items-center gap-2 whitespace-nowrap">
+            <span className="h-2.5 w-2.5 rounded-full border-2 border-slate-700 bg-white" />
+            {t('przystanek')}
+          </div>
+        )}
       </div>
     </>
   );

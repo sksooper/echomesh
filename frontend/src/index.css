@@ -63,3 +63,8 @@ html.dark { color-scheme: dark; }
 .dark .leaflet-control-attribution a { color: #93c5fd; }
 .dark .leaflet-tooltip { background: #1e293b; color: #e2e8f0; border-color: #334155; }
 .dark .leaflet-tooltip-top::before { border-top-color: #1e293b; }
+
+/* ===== Okienko przystanku (Leaflet popup) w ciemnym motywie ===== */
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip { background: #1e293b; color: #e2e8f0; }
+.dark .leaflet-container a.leaflet-popup-close-button { color: #94a3b8; }

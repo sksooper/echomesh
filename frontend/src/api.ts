@@ -57,6 +57,29 @@ export type KbEntry = {
   notHelpful: number;
 };
 
+/** Rozkład jazdy (GTFS): okres ważności; expired = po terminie, liczymy "typowy tydzień". */
+export type TransitFeed = { validFrom: string | null; validTo: string | null; importedAt: string; expired: boolean };
+
+export type TransitMode = 'tram' | 'bus';
+
+/** Przystanek komunikacji miejskiej. */
+export type TransitStop = { id: string; code: string; name: string; lat: number; lng: number };
+
+/** Najbliższe odjazdy z przystanku i hałas przy nim. */
+export type StopDepartures = {
+  stop: TransitStop;
+  departures: { route: string; mode: TransitMode; headsign: string; time: string; inMin: number }[];
+  noise: {
+    transitDb: number | null;
+    vehiclesPerHour: number;
+    sensor: { name: string; db: number; distanceM: number } | null;
+  };
+  feed: TransitFeed | null;
+};
+
+/** Odcinek trasy między przystankami: liczba przejazdów, 3 typy dni × 24 godziny (null = brak pojazdów tego rodzaju). */
+export type TransitSegment = { id: number; coords: [number, number][]; tram: number[] | null; bus: number[] | null };
+
 export type RoutePoint = { lat: number; lng: number };
 
 export type SensitivityLevel = 'low' | 'medium' | 'high';
@@ -297,6 +320,10 @@ export const sendReport = (message: string, lat: number, lng: number) =>
 
 export const sendPlanFeedback = (reportId: number, helpful: boolean, entryIds: string[]) =>
   req<{ ok: true }>('/protection/feedback', { method: 'POST', body: JSON.stringify({ reportId, helpful, entryIds }) });
+
+export const getTransitStops = () => req<TransitStop[]>('/transit/stops');
+export const getStopDepartures = (id: string) => req<StopDepartures>(`/transit/stops/${encodeURIComponent(id)}/departures`);
+export const getTransitSegments = () => req<{ feed: TransitFeed | null; segments: TransitSegment[] }>('/transit/segments');
 
 export const getKnowledgeBase = () => req<KbEntry[]>('/protection/kb');
 

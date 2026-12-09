@@ -11,12 +11,18 @@ import {
   getMyReports,
   getPendingReports,
   getSensors,
+  getTransitSegments,
+  getTransitStops,
   Health,
   ModerationItem,
   MyReport,
   QuietRoute,
   Sensor,
+  TransitFeed,
+  TransitSegment,
+  TransitStop,
 } from './api';
+import { currentTransitTime, TransitTime } from './lib/transit-noise';
 import AdminView from './components/AdminView';
 import AnalyticsView from './components/AnalyticsView';
 import ChatPanel from './components/ChatPanel';
@@ -76,7 +82,12 @@ export default function Dashboard() {
   const [routeTo, setRouteTo] = useState<LatLngPoint | null>(null);
   const [route, setRoute] = useState<QuietRoute | null>(null);
   const [reportPoint, setReportPoint] = useState<LatLngPoint | null>(null);
-  const [layers, setLayers] = useState<Layers>({ sensors: true, heat: true, events: true, reports: true });
+  const [layers, setLayers] = useState<Layers>({ sensors: true, heat: true, events: true, reports: true, transit: false, stops: false });
+  // komunikacja miejska: dane pobieramy dopiero przy pierwszym włączeniu warstwy (to kilka tysięcy odcinków)
+  const [transitSegments, setTransitSegments] = useState<TransitSegment[] | null>(null);
+  const [transitFeed, setTransitFeed] = useState<TransitFeed | null>(null);
+  const [transitTime, setTransitTime] = useState<TransitTime>(() => currentTransitTime());
+  const [stops, setStops] = useState<TransitStop[] | null>(null);
   // filtry strumienia zdarzeń; minDb = 0 oznacza "bez progu"
   const [filters, setFilters] = useState({ hours: 24, minDb: 0 });
 
@@ -113,6 +124,21 @@ export default function Dashboard() {
     // zmiana filtrów, „refresh” lub języka uruchamia efekt ponownie (natychmiastowe odświeżenie — np. opisy alertów
     // przychodzą z backendu w nowym języku od razu, a nie dopiero przy następnym odpytaniu po 5 s)
   }, [filters, refresh, canModerate, lang]);
+
+  useEffect(() => {
+    if (layers.transit && transitSegments === null) {
+      getTransitSegments()
+        .then((data) => {
+          setTransitSegments(data.segments);
+          setTransitFeed(data.feed);
+        })
+        .catch(() => setTransitSegments([]));
+    }
+  }, [layers.transit, transitSegments]);
+
+  useEffect(() => {
+    if (layers.stops && stops === null) getTransitStops().then(setStops).catch(() => setStops([]));
+  }, [layers.stops, stops]);
 
   // wybór czujnika (kliknięcie na mapie lub na liście) pokazuje zakładkę z czujnikami
   const selectSensor = (id: number) => {
@@ -273,8 +299,18 @@ export default function Dashboard() {
               routeFrom={routeFrom}
               routeTo={routeTo}
               route={route}
+              transitSegments={transitSegments}
+              transitTime={transitTime}
+              stops={stops}
             />
-            <MapOverlay layers={layers} onChange={setLayers} />
+            <MapOverlay
+              layers={layers}
+              onChange={setLayers}
+              transitTime={transitTime}
+              onTransitTimeChange={setTransitTime}
+              transitFeed={transitFeed}
+              transitEmpty={transitSegments !== null && transitSegments.length === 0}
+            />
             {(pickTarget === 'from' || pickTarget === 'to') && (
               <div className="absolute left-1/2 top-16 z-20 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow sm:top-3">
                 {pickTarget === 'from' ? t('Kliknij na mapie punkt startu (A)') : t('Kliknij na mapie punkt docelowy (B)')}
