@@ -1,6 +1,7 @@
 # EchoMesh
 
 [![CI](https://github.com/sksooper/echomesh/actions/workflows/ci.yml/badge.svg)](https://github.com/sksooper/echomesh/actions/workflows/ci.yml)
+[![CD](https://github.com/sksooper/echomesh/actions/workflows/cd.yml/badge.svg)](https://github.com/sksooper/echomesh/actions/workflows/cd.yml)
 
 Chmurowa platforma do inteligentnego monitoringu hałasu miejskiego i zdarzeń akustycznych (Wrocław).
 
@@ -12,7 +13,7 @@ Projekt studencki budowany od zera, krok po kroku — każda zmiana ma osobny co
 - Frontend: React + Vite + TypeScript + Tailwind CSS
 - Backend: NestJS (TypeScript), sterownik `pg`
 - Baza: PostgreSQL 16 + PostGIS + pgRouting
-- Infrastruktura: Docker Compose, GitHub Actions (CI)
+- Infrastruktura: Docker Compose, GitHub Actions (CI/CD), GitHub Container Registry, AWS EC2, Caddy (HTTPS)
 
 ## Uruchomienie
 ```bash
@@ -167,11 +168,16 @@ Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hała
 - **Hałas komunikacji** (`transit/noise.ts`, `frontend/src/lib/transit-noise.ts`): uproszczony model energetyczny `LAeq,1h = 10·log10((n_tramw·10^(84/10) + n_autob·10^(80/10)) / 3600)` — każdy przejazd to porcja energii o poziomie SEL (ok. 84 dB tramwaj, 80 dB autobus, ok. 10 m od toru). Np. 20 tramwajów na godzinę ≈ 61 dB. To szacunek do porównywania ulic i godzin (bez samochodów), a nie pomiar.
 - **Na mapie:** warstwa **„Hałas komunikacji”** — odcinki tras w kolorach skali dB (tramwaje grubszą linią) dla wybranego typu dnia i godziny (suwak w panelu warstw; domyślnie teraz); warstwa **„Przystanki”** (widoczna po przybliżeniu) — kliknięcie przystanku pokazuje najbliższe odjazdy z liniami i kierunkami, hałas komunikacji w tej godzinie i odczyt najbliższego czujnika (do 300 m). Obie warstwy są domyślnie wyłączone, a dane pobierane przy pierwszym włączeniu.
 
+## Wdrożenie: AWS EC2 i CD (v2)
+- Aplikacja działa na serwerze **AWS EC2** (Ubuntu 24.04, Docker Compose) pod domeną z HTTPS (Caddy + Let's Encrypt); frontend i API są pod jednym adresem (`https://domena/` i `https://domena/api/…`), baza i backend nie mają portów publicznych.
+- **CD** (`.github/workflows/cd.yml`): po zielonym CI na `main` GitHub Actions buduje obrazy produkcyjne (`backend/Dockerfile.prod`, `frontend/Dockerfile.prod`), publikuje je w GitHub Container Registry z tagiem = skrót hasha commita, wdraża przez SSH skryptem `cloud/deploy.sh` (healthcheck, automatyczny powrót do poprzedniej wersji), wykonuje test dymny przez HTTPS i w razie błędu wycofuje wdrożenie. Historia wdrożeń: zakładka **Environments → production** na GitHubie.
+- Instrukcja krok po kroku (konto AWS, domena DuckDNS, sekrety GitHub, import danych, obsługa serwera, próba lokalna): **[cloud/README.md](cloud/README.md)**.
+
 ## Testy i CI
 - **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, bazę wiedzy i plan ochrony przed hałasem, czytnik ZIP, parser GTFS i wybór obowiązującego archiwum z API, model hałasu komunikacji, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
 - **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, plan ochrony i jego oceny, przystanki i odjazdy z GTFS, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`), sieci dróg i rozkładu jazdy. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
 - **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`). Podobnie `npm run seed:test-transit` tworzy mały testowy rozkład (3 przystanki, tramwaj i autobus przez całą dobę) — tylko gdy nie zaimportowano prawdziwego.
-- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg i rozkład jazdy, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaka na górze README pokazuje stan gałęzi `main`.
+- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg i rozkład jazdy, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaki na górze README pokazują stan CI i ostatniego wdrożenia (CD).
 - Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
 
 ## Ciche trasy
