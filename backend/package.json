@@ -8,6 +8,7 @@
     "start:dev": "nest start --watch",
     "import:osm": "node dist/scripts/import-osm.js",
     "import:gtfs": "node dist/scripts/import-gtfs.js",
+    "users": "node dist/scripts/users.js",
     "test": "nest build && node --test $(find dist -name '*.test.js')",
     "test:int": "node --test --test-concurrency=1 $(find dist -name '*.int-test.js')",
     "seed:test-roads": "node dist/integration/seed-test-roads.js",

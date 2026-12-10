@@ -1,7 +1,7 @@
-import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { User } from '../users/user.types';
 import { UsersService } from '../users/users.service';
-import { LoginDto, RegisterDto } from './auth.dto';
+import { ChangePasswordDto, LoginDto, RegisterDto } from './auth.dto';
 import { JWT_EXPIRES_IN_SECONDS, JWT_SECRET } from './config';
 import { signToken } from './jwt';
 import { LoginThrottle } from './login-throttle';
@@ -45,7 +45,36 @@ export class AuthService {
     return this.issue(user);
   }
 
-  private issue(user: User): AuthResult {
-    return { token: signToken(user.id, JWT_SECRET, JWT_EXPIRES_IN_SECONDS), user };
+  /**
+   * Zmiana własnego hasła. Wymaga obecnego hasła (ktoś mógł zostawić otwartą sesję na cudzym komputerze).
+   * Po zmianie wszystkie wcześniejsze tokeny są nieważne; zwracamy nowy, żeby ta sesja trwała dalej.
+   */
+  async changePassword(userId: number, dto: ChangePasswordDto): Promise<AuthResult> {
+    const key = `password:${userId}`; // ten sam limit prób co przy logowaniu, osobny licznik
+    const wait = this.throttle.retryAfterSeconds(key);
+    if (wait > 0) {
+      throw new HttpException(`Too many failed attempts, try again in ${wait} s`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const row = await this.users.findWithHashById(userId);
+    if (!row) throw new UnauthorizedException('User no longer exists');
+    // 400, a nie 401: frontend po 401 wylogowuje, a tu sesja jest ważna — tylko obecne hasło się nie zgadza
+    if (!(await verifyPassword(dto.currentPassword, row.passwordHash))) {
+      this.throttle.recordFailure(key);
+      throw new BadRequestException('Current password is incorrect');
+    }
+    this.throttle.reset(key);
+    if (dto.newPassword === dto.currentPassword) throw new BadRequestException('New password must differ from the current one');
+
+    const changedAt = new Date();
+    await this.users.setPassword(userId, await hashPassword(dto.newPassword), changedAt);
+    const { passwordHash, ...user } = row;
+    // iat w tokenie ma dokładność do sekundy: nowy token wystawiamy "od następnej pełnej sekundy",
+    // żeby na pewno był nowszy od zmiany hasła, a wszystkie wcześniejsze — starsze
+    return this.issue(user, Math.ceil(changedAt.getTime() / 1000) * 1000);
+  }
+
+  private issue(user: User, nowMs = Date.now()): AuthResult {
+    return { token: signToken(user.id, JWT_SECRET, JWT_EXPIRES_IN_SECONDS, nowMs), user };
   }
 }

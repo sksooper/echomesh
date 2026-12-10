@@ -12,7 +12,9 @@ CREATE TABLE users (
   password_hash  TEXT NOT NULL,
   role           VARCHAR(20) NOT NULL DEFAULT 'resident'
                  CHECK (role IN ('resident', 'analyst', 'admin')),
-  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- ostatnia zmiana hasła: tokeny wystawione wcześniej przestają działać
+  password_changed_at TIMESTAMPTZ
 );
 
 CREATE TABLE sensors (

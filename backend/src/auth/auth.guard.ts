@@ -15,7 +15,7 @@ interface AuthedRequest {
 /**
  * Globalny strażnik uwierzytelniania (APP_GUARD): wymaga nagłówka `Authorization: Bearer <token>`.
  * Użytkownika wczytujemy z bazy przy KAŻDYM żądaniu — dzięki temu usunięte konto traci dostęp od razu,
- * a zmiana roli przez administratora działa bez ponownego logowania.
+ * zmiana roli przez administratora działa bez ponownego logowania, a po zmianie hasła stare tokeny są odrzucane.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -41,10 +41,14 @@ export class AuthGuard implements CanActivate {
     const payload = verifyToken(token, JWT_SECRET);
     if (!payload) throw new UnauthorizedException('Invalid or expired token');
 
-    const user = await this.users.findById(payload.sub);
-    if (!user) throw new UnauthorizedException('User no longer exists');
+    const found = await this.users.findForAuth(payload.sub);
+    if (!found) throw new UnauthorizedException('User no longer exists');
+    // token sprzed zmiany hasła — sesja wygasa (dotyczy też innych urządzeń, na których ktoś był zalogowany)
+    if (found.passwordChangedAt !== null && payload.iat * 1000 < found.passwordChangedAt) {
+      throw new UnauthorizedException('Password was changed, please log in again');
+    }
 
-    req.user = user; // kolejne warstwy (kontrolery, RolesGuard) czytają go stąd
+    req.user = found.user; // kolejne warstwy (kontrolery, RolesGuard) czytają go stąd
     return true;
   }
 }

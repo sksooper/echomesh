@@ -24,3 +24,12 @@ export class LoginDto {
   @IsString() @IsNotEmpty()
   password: string;
 }
+
+/** PATCH /auth/password — zmiana własnego hasła (wymaga obecnego hasła, nawet przy ważnym tokenie). */
+export class ChangePasswordDto {
+  @IsString() @IsNotEmpty()
+  currentPassword: string;
+
+  @IsString() @MinLength(8) @MaxLength(100)
+  newPassword: string;
+}

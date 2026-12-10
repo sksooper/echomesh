@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { User } from '../users/user.types';
-import { LoginDto, RegisterDto } from './auth.dto';
+import { ChangePasswordDto, LoginDto, RegisterDto } from './auth.dto';
 import { AuthService } from './auth.service';
 import { CurrentUser, Public } from './decorators';
 
@@ -25,5 +25,11 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: User) {
     return user;
+  }
+
+  // Zmiana własnego hasła; odpowiedź zawiera nowy token (stare przestają działać)
+  @Patch('password')
+  changePassword(@CurrentUser() user: User, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(user.id, dto);
   }
 }

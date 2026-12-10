@@ -1,16 +1,10 @@
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { hashPassword } from '../auth/password';
 import { DbService } from '../db/db.service';
+import { DEMO_USERS } from './demo-users';
 import { Role, User, UserWithHash } from './user.types';
 
 const PUBLIC_COLUMNS = `id, name, email, role, created_at AS "createdAt"`;
-
-// Konta demonstracyjne (tylko gdy SEED_DEMO_USERS=true) — po jednym na każdą rolę
-const DEMO_USERS: { name: string; email: string; password: string; role: Role }[] = [
-  { name: 'Mieszkaniec Demo', email: 'mieszkaniec@echomesh.test', password: 'Mieszkaniec123!', role: 'resident' },
-  { name: 'Analityk Demo', email: 'analityk@echomesh.test', password: 'Analityk123!', role: 'analyst' },
-  { name: 'Administrator Demo', email: 'admin@echomesh.test', password: 'Admin123!', role: 'admin' },
-];
 
 @Injectable()
 export class UsersService implements OnModuleInit {
@@ -20,6 +14,8 @@ export class UsersService implements OnModuleInit {
 
   // Hook cyklu życia NestJS: wykonuje się raz, po zainicjowaniu modułu
   async onModuleInit() {
+    // baza sprzed v2: kolumna na datę zmiany hasła (świeża baza ma ją już z init.sql)
+    await this.db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ');
     if (process.env.SEED_DEMO_USERS !== 'true') return;
     for (const demo of DEMO_USERS) {
       if (await this.findByEmail(demo.email)) continue; // nie nadpisujemy istniejących kont
@@ -46,6 +42,33 @@ export class UsersService implements OnModuleInit {
   async setRole(id: number, role: Role): Promise<User | null> {
     const rows = await this.db.query<User>(`UPDATE users SET role = $2 WHERE id = $1 RETURNING ${PUBLIC_COLUMNS}`, [id, role]);
     return rows[0] ?? null;
+  }
+
+  /**
+   * Dane potrzebne strażnikowi uwierzytelniania: użytkownik i (w ms od 1970) moment ostatniej zmiany hasła —
+   * token wystawiony wcześniej jest już nieważny (np. ktoś znał stare hasło i był zalogowany).
+   */
+  async findForAuth(id: number): Promise<{ user: User; passwordChangedAt: number | null } | null> {
+    const rows = await this.db.query<User & { changedAt: number | null }>(
+      `SELECT ${PUBLIC_COLUMNS}, (extract(epoch FROM password_changed_at) * 1000)::float8 AS "changedAt" FROM users WHERE id = $1`,
+      [id],
+    );
+    if (!rows[0]) return null;
+    const { changedAt, ...user } = rows[0];
+    return { user, passwordChangedAt: changedAt };
+  }
+
+  async findWithHashById(id: number): Promise<UserWithHash | null> {
+    const rows = await this.db.query<UserWithHash>(
+      `SELECT ${PUBLIC_COLUMNS}, password_hash AS "passwordHash" FROM users WHERE id = $1`,
+      [id],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Nowe hasło (już jako skrót) i moment zmiany — od niego starsze tokeny są odrzucane. */
+  async setPassword(id: number, passwordHash: string, changedAt: Date): Promise<void> {
+    await this.db.query('UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1', [id, passwordHash, changedAt]);
   }
 
   async findByEmail(email: string): Promise<UserWithHash | null> {

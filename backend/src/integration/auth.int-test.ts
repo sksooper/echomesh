@@ -113,3 +113,33 @@ describe('Tokeny i uprawnienia', () => {
     assert.equal(bad.status, 400);
   });
 });
+
+describe('Zmiana hasła', () => {
+  it('wymaga obecnego hasła i unieważnia stare tokeny; nowy token z odpowiedzi działa', async () => {
+    const user = await registerUser('haslo');
+    const oldToken = user.token;
+
+    const wrong = await api('PATCH', '/auth/password', {
+      token: oldToken,
+      body: { currentPassword: 'ZleHaslo123!', newPassword: 'NoweHaslo456!' },
+    });
+    assert.equal(wrong.status, 400); // 400, a nie 401 — sesja jest ważna, tylko obecne hasło się nie zgadza
+    assert.equal((await api('PATCH', '/auth/password', { token: oldToken, body: { currentPassword: 'TestHaslo123!', newPassword: 'krotkie' } })).status, 400);
+
+    const ok = await api('PATCH', '/auth/password', {
+      token: oldToken,
+      body: { currentPassword: 'TestHaslo123!', newPassword: 'NoweHaslo456!' },
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.user.id, user.id);
+
+    assert.equal((await api('GET', '/auth/me', { token: oldToken })).status, 401, 'stary token nadal działa');
+    assert.equal((await api('GET', '/auth/me', { token: ok.body.token })).status, 200, 'nowy token nie działa');
+    assert.equal((await api('POST', '/auth/login', { body: { email: user.email, password: 'TestHaslo123!' } })).status, 401);
+    assert.equal((await api('POST', '/auth/login', { body: { email: user.email, password: 'NoweHaslo456!' } })).status, 200);
+  });
+
+  it('bez tokenu -> 401', async () => {
+    assert.equal((await api('PATCH', '/auth/password', { body: { currentPassword: 'a', newPassword: 'NoweHaslo456!' } })).status, 401);
+  });
+});
