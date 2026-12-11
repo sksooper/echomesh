@@ -72,13 +72,22 @@ export default function ChangePasswordDialog({ onClose }: Props) {
     }
   };
 
-  const input = 'w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm';
+  const input = 'w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm [@media(max-height:500px)]:py-1.5';
   const type = show ? 'text' : 'password';
 
   return (
-    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="change-password-title" className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
-        <h2 id="change-password-title" className="mb-3 text-lg font-semibold">
+    // tło przewija się, a okno ma m-auto: gdy się mieści — jest na środku, gdy nie (telefon poziomo) — można je przewinąć
+    <div
+      className={`fixed inset-0 z-[1100] flex overflow-y-auto bg-slate-900/50 p-4 [@media(max-height:500px)]:p-2`}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="change-password-title"
+        className={`m-auto w-full max-w-sm rounded-lg bg-white p-5 shadow-xl [@media(max-height:500px)]:max-w-xl [@media(max-height:500px)]:p-4`}
+      >
+        <h2 id="change-password-title" className={`mb-3 text-lg font-semibold [@media(max-height:500px)]:mb-2 [@media(max-height:500px)]:text-base`}>
           {t('Zmień hasło')}
         </h2>
 
@@ -90,34 +99,40 @@ export default function ChangePasswordDialog({ onClose }: Props) {
             </button>
           </div>
         ) : (
-          <form onSubmit={submit} className="space-y-3 text-sm">
+          <form onSubmit={submit} className={`space-y-3 text-sm [@media(max-height:500px)]:space-y-2`}>
             <label className="block">
               <span className="mb-1 block text-slate-600">{t('Obecne hasło')}</span>
               <input ref={first} className={input} type={type} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
             </label>
 
-            <label className="block">
-              <span className="mb-1 block text-slate-600">{t('Nowe hasło')}</span>
-              <input className={input} type={type} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={MIN_LENGTH} maxLength={100} />
-            </label>
-            {/* wskaźnik siły: 4 odcinki, kolor zależny od oceny */}
-            <div aria-live="polite">
-              <div className="flex gap-1">
-                {[1, 2, 3, 4].map((i) => (
-                  <span key={i} className={`h-1.5 flex-1 rounded ${next && score >= i ? STRENGTH[score].bar : 'bg-slate-200'}`} />
-                ))}
+            {/* telefon poziomo: nowe hasło i powtórzenie obok siebie, żeby okno było niższe */}
+            <div className="space-y-3 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:space-y-0">
+              <div className="space-y-3 [@media(max-height:500px)]:space-y-2">
+                <label className="block">
+                  <span className="mb-1 block text-slate-600">{t('Nowe hasło')}</span>
+                  <input className={input} type={type} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={MIN_LENGTH} maxLength={100} />
+                </label>
+                {/* wskaźnik siły: 4 odcinki, kolor zależny od oceny */}
+                <div aria-live="polite">
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4].map((i) => (
+                      <span key={i} className={`h-1.5 flex-1 rounded ${next && score >= i ? STRENGTH[score].bar : 'bg-slate-200'}`} />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {next ? t(STRENGTH[score].label) : t('Co najmniej {n} znaków; najlepiej 12+ z wielkimi literami, cyframi i symbolami.', { n: MIN_LENGTH })}
+                  </p>
+                </div>
               </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {next ? t(STRENGTH[score].label) : t('Co najmniej {n} znaków; najlepiej 12+ z wielkimi literami, cyframi i symbolami.', { n: MIN_LENGTH })}
-              </p>
+              <div className="space-y-3 [@media(max-height:500px)]:space-y-2">
+                <label className="block">
+                  <span className="mb-1 block text-slate-600">{t('Powtórz nowe hasło')}</span>
+                  <input className={input} type={type} autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
+                </label>
+                {mismatch && <p className="text-xs text-red-600">{t('Hasła się różnią.')}</p>}
+                {sameAsCurrent && <p className="text-xs text-red-600">{t('Nowe hasło musi być inne niż obecne.')}</p>}
+              </div>
             </div>
-
-            <label className="block">
-              <span className="mb-1 block text-slate-600">{t('Powtórz nowe hasło')}</span>
-              <input className={input} type={type} autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
-            </label>
-            {mismatch && <p className="text-xs text-red-600">{t('Hasła się różnią.')}</p>}
-            {sameAsCurrent && <p className="text-xs text-red-600">{t('Nowe hasło musi być inne niż obecne.')}</p>}
 
             <label className="flex cursor-pointer items-center gap-2 text-slate-600">
               <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
