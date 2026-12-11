@@ -246,11 +246,13 @@ export default function NoiseMap({
     }
   }, [sensors, selectedId, lang]);
 
-  // 3) termiczna mapa hałasu: obraz rysowany z modelu IDW i nakładany na mapę (ImageOverlay)
+  // 3) termiczna mapa hałasu: obraz rysowany z modelu IDW i nakładany na mapę (ImageOverlay);
+  //    świeżo zatwierdzone zgłoszenia dodają małą, z czasem wygasającą plamę
+  //    (obraz odświeża się razem z danymi, więc plama blednie przy każdym odświeżeniu)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const heat = layers.heat ? renderHeat(sensors, events) : null; // warstwa wyłączona = usuwamy nakładkę
+    const heat = layers.heat ? renderHeat(sensors, events, reportAlerts) : null; // warstwa wyłączona = usuwamy nakładkę
     if (!heat) {
       heatRef.current?.remove();
       heatRef.current = null;
@@ -262,7 +264,7 @@ export default function NoiseMap({
     } else {
       heatRef.current = L.imageOverlay(heat.url, heat.bounds, { opacity: 0.6, interactive: false }).addTo(map);
     }
-  }, [sensors, events, layers.heat]);
+  }, [sensors, events, reportAlerts, layers.heat]);
 
   // 4) przełącznik warstwy czujników: pokazujemy / chowamy całą grupę znaczników
   useEffect(() => {

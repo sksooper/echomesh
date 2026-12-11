@@ -1,5 +1,5 @@
-import type { CityEvent, Sensor } from '../api';
-import { isLive, MAX_INFLUENCE_M, noiseField } from './noise-model';
+import type { AlertItem, CityEvent, Sensor } from '../api';
+import { isLive, MAX_INFLUENCE_M, noiseField, reportSpots } from './noise-model';
 
 type Rgb = [number, number, number];
 
@@ -31,11 +31,12 @@ const H = 150;
 export type HeatImage = { url: string; bounds: [[number, number], [number, number]] };
 
 /** Rysuje termiczną mapę hałasu na <canvas> i zwraca ją jako obraz razem z zasięgiem geograficznym. */
-export function renderHeat(sensors: Sensor[], events: CityEvent[] = []): HeatImage | null {
+export function renderHeat(sensors: Sensor[], events: CityEvent[] = [], reports: AlertItem[] = []): HeatImage | null {
   const live = sensors.filter(isLive);
   const active = events.filter((e) => e.active);
-  // obraz obejmuje czujniki i trwające wydarzenia (wydarzenie podnosi hałas nawet bez czujnika obok)
-  const points = [...live, ...active];
+  const spots = reportSpots(reports);
+  // obraz obejmuje czujniki, trwające wydarzenia i świeże zgłoszenia (każde z nich podnosi hałas w swoim miejscu)
+  const points = [...live, ...active, ...spots];
   if (points.length === 0) return null;
 
   // zasięg obrazu = obszar punktów + margines równy zasięgowi wpływu
@@ -61,7 +62,7 @@ export function renderHeat(sensors: Sensor[], events: CityEvent[] = []): HeatIma
       // piksel -> współrzędne geograficzne (y rośnie w dół, szerokość geograficzna w górę)
       const lat = north - ((y + 0.5) / H) * (north - south);
       const lng = west + ((x + 0.5) / W) * (east - west);
-      const { db, influence } = noiseField(lat, lng, live, active);
+      const { db, influence } = noiseField(lat, lng, live, active, spots);
       const [r, g, b] = dbToRgb(db);
       const alpha = influence * influence * (3 - 2 * influence); // smoothstep: płynnie wygaszane brzegi
       const i = (y * W + x) * 4;
