@@ -2,11 +2,14 @@
  * Import sieci dróg (pieszych i rowerowych) z OpenStreetMap do PostgreSQL (graf dla pgRouting).
  * Uruchomienie (w działającym kontenerze backendu):  docker compose exec backend npm run import:osm
  * Import jest idempotentny: przy ponownym uruchomieniu stare dane są zastępowane nowymi.
+ * Pobrane kafelki trafiają do pamięci podręcznej na dysku (tile-cache.ts): jeśli import przerwie się
+ * w połowie, kolejne uruchomienie pobierze z Overpass tylko brakujące kafelki.
  */
 import { Pool } from 'pg';
 import { buildGraph, Edge, Vertex } from './graph';
 import { DEFAULT_BBOX, fetchWays, parseBBox } from './overpass';
 import { ROADS_INDEX_SQL, ROADS_SCHEMA_SQL } from './roads-schema';
+import { fileTileCache } from './tile-cache';
 
 const BATCH = 5_000;
 
@@ -68,7 +71,8 @@ async function main() {
     .filter(Boolean);
 
   console.log(`Obszar: ${JSON.stringify(bbox)}`);
-  const ways = await fetchWays(bbox, endpoints);
+  const cache = fileTileCache();
+  const ways = await fetchWays(bbox, endpoints, console.log, cache);
   console.log(`Pobrano dróg: ${ways.length}`);
   if (ways.length === 0) throw new Error('Overpass nie zwrócił żadnych dróg — sprawdź OSM_BBOX.');
 
@@ -90,6 +94,7 @@ async function main() {
     await client.query('COMMIT');
     await client.query('ANALYZE road_vertices');
     await client.query('ANALYZE road_edges'); // statystyki dla planera zapytań
+    await cache.clear().catch(() => undefined); // dane są już w bazie — następny import pobierze świeże kafelki z OSM
     console.log('Import zakończony.');
   } catch (e) {
     await client.query('ROLLBACK');
