@@ -25,6 +25,7 @@ import {
 import { currentTransitTime, TransitTime } from './lib/transit-noise';
 import AdminView from './components/AdminView';
 import AnalyticsView from './components/AnalyticsView';
+import ChangePasswordDialog from './components/ChangePasswordDialog';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
 import EventList from './components/EventList';
@@ -76,6 +77,7 @@ export default function Dashboard() {
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   // miejsce zgłoszenia hałasu wskazywane na mapie (używa go okno czatu)
   const [chatOpen, setChatOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   // jedno miejsce decyduje, do czego służy kliknięcie na mapie: zgłoszenie hałasu albo początek / koniec trasy
   const [pickTarget, setPickTarget] = useState<PickTarget>(null);
   const [routeFrom, setRouteFrom] = useState<LatLngPoint | null>(null);
@@ -231,6 +233,7 @@ export default function Dashboard() {
             statusText={statusText}
             ok={ok}
             onLogout={logout}
+            onChangePassword={() => setPasswordOpen(true)}
           />
         </div>
         {/* szerszy ekran (md+): wszystko w nagłówku; podpisy mniej ważne chowamy na węższych ekranach */}
@@ -262,6 +265,15 @@ export default function Dashboard() {
           <ThemeToggle />
           <button
             type="button"
+            onClick={() => setPasswordOpen(true)}
+            title={t('Zmień hasło')}
+            aria-label={t('Zmień hasło')}
+            className="rounded border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50"
+          >
+            <Icon name="key" size={16} />
+          </button>
+          <button
+            type="button"
             onClick={logout}
             className="whitespace-nowrap rounded border border-slate-300 px-3 py-1 hover:bg-slate-50"
           >
@@ -269,6 +281,7 @@ export default function Dashboard() {
           </button>
         </div>
       </header>
+      {passwordOpen && <ChangePasswordDialog onClose={() => setPasswordOpen(false)} />}
 
       {view === 'analytics' && canModerate ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -334,7 +347,7 @@ export default function Dashboard() {
             Telefon: ten sam panel jako "szuflada" wysuwana od dołu nad mapą (zakładki są w dolnym pasku nawigacji).
           */}
           <aside
-            className={`absolute inset-x-0 bottom-0 z-30 max-h-[60%] min-h-0 flex-col rounded-t-2xl border-t bg-white shadow-2xl lg:static lg:z-auto lg:flex lg:max-h-none lg:w-96 lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none ${
+            className={`absolute inset-x-0 bottom-0 z-30 max-h-[60%] min-h-0 flex-col rounded-t-2xl border-t bg-white shadow-2xl lg:static lg:z-auto lg:flex lg:max-h-none lg:w-96 xl:w-[26rem] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none ${
               showSheet ? 'flex' : 'hidden'
             }`}
           >

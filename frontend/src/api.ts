@@ -315,6 +315,10 @@ export const register = (name: string, email: string, password: string) =>
 /** Kim jestem według serwera (przywracanie sesji po odświeżeniu strony). */
 export const getMe = () => req<User>('/auth/me');
 
+/** Zmiana własnego hasła: odpowiedź zawiera nowy token (wszystkie wcześniejsze przestają działać). */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  req<AuthResult>('/auth/password', { method: 'PATCH', body: JSON.stringify({ currentPassword, newPassword }) });
+
 export const sendReport = (message: string, lat: number, lng: number) =>
   req<ReportResult>('/chat/report', { method: 'POST', body: JSON.stringify({ message, lat, lng }) });
 

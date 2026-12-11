@@ -1,18 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { ApiError } from '../api';
 import { useAuth } from '../auth';
-import { t, tk, useI18n } from '../i18n';
+import { t, useI18n } from '../i18n';
 import LanguageSwitcher from './LanguageSwitcher';
 import ThemeToggle from './ThemeToggle';
 
 type Mode = 'login' | 'register';
-
-// Konta demonstracyjne (tworzone przy SEED_DEMO_USERS=true) — pokazane jako tekst do przepisania
-const DEMO_ACCOUNTS = [
-  { role: tk('Mieszkaniec'), email: 'mieszkaniec@echomesh.test', password: 'Mieszkaniec123!' },
-  { role: tk('Analityk'), email: 'analityk@echomesh.test', password: 'Analityk123!' },
-  { role: tk('Administrator'), email: 'admin@echomesh.test', password: 'Admin123!' },
-];
 
 /** Komunikat dla użytkownika wybrany po kodzie odpowiedzi — bez technicznych szczegółów. */
 function describeError(error: unknown): string {
@@ -123,17 +116,6 @@ export default function LoginView() {
             {busy ? t('Chwileczkę…') : mode === 'login' ? t('Zaloguj się') : t('Utwórz konto')}
           </button>
         </form>
-
-        {mode === 'login' && (
-          <div className="mt-5 space-y-1 border-t pt-4 text-xs text-slate-500">
-            <div className="font-medium text-slate-600">{t('Konta demonstracyjne')}</div>
-            {DEMO_ACCOUNTS.map((a) => (
-              <div key={a.email} className="font-mono">
-                {t(a.role)}: {a.email} / {a.password}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

@@ -15,13 +15,23 @@ type Props<V extends string> = {
   statusText: string;
   ok: boolean;
   onLogout: () => void;
+  onChangePassword: () => void;
 };
 
 /**
  * Menu nagłówka na wąskich ekranach (telefon): przycisk ☰ rozwija listę z widokami, stanem systemu,
  * językiem, motywem i wylogowaniem. Na szerszych ekranach te elementy są widoczne w nagłówku (Dashboard).
  */
-export default function HeaderMenu<V extends string>({ navItems, view, onView, userLabel, statusText, ok, onLogout }: Props<V>) {
+export default function HeaderMenu<V extends string>({
+  navItems,
+  view,
+  onView,
+  userLabel,
+  statusText,
+  ok,
+  onLogout,
+  onChangePassword,
+}: Props<V>) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -86,13 +96,26 @@ export default function HeaderMenu<V extends string>({ navItems, view, onView, u
             <ThemeToggle />
           </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full whitespace-nowrap rounded border border-slate-300 px-3 py-2 hover:bg-slate-50"
-          >
-            {t('Wyloguj')}
-          </button>
+          <div className="grid gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onChangePassword();
+              }}
+              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded border border-slate-300 px-3 py-2 hover:bg-slate-50"
+            >
+              <Icon name="key" size={16} />
+              {t('Zmień hasło')}
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full whitespace-nowrap rounded border border-slate-300 px-3 py-2 hover:bg-slate-50"
+            >
+              {t('Wyloguj')}
+            </button>
+          </div>
         </div>
       )}
     </div>
