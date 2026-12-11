@@ -41,6 +41,7 @@ Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie
 | POST | `/auth/register` | rejestracja konta mieszkańca, zwraca `{ token, user }` — publiczny |
 | POST | `/auth/login` | logowanie, zwraca `{ token, user }` — publiczny |
 | GET | `/auth/me` | zalogowany użytkownik (przywracanie sesji) |
+| PATCH | `/auth/password` | `{ currentPassword, newPassword }` — zmiana własnego hasła; zwraca nowy token, stare przestają działać |
 | POST | `/chat/report` | zgłoszenie hałasu `{ message, lat, lng }` — analiza, weryfikacja z wydarzeniami, odpowiedź chatbota i plan ochrony przed hałasem (`protection`) |
 | POST | `/protection/feedback` | ocena planu ochrony `{ reportId, helpful, entryIds }` — tylko autor zgłoszenia (cudze → 404) |
 | GET | `/protection/kb` | baza wiedzy planów ochrony z liczbą ocen 👍/👎 — **analityk** |
@@ -108,16 +109,12 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentTy
 - Rejestracja tworzy konto **mieszkańca**; hasło jest skracane algorytmem scrypt (losowa sól). Logowanie zwraca token JWT (HS256, domyślnie 8 h), który frontend wysyła w `Authorization: Bearer <token>`.
 - Globalne strażniki: `AuthGuard` (token → użytkownik z bazy, przy każdym żądaniu) i `RolesGuard`. **Każdy endpoint wymaga logowania**, chyba że ma `@Public()`: `/health`, `/auth/register`, `/auth/login` i `POST /measurements` (symulator nie ma konta).
 - Role dziedziczą uprawnienia: `admin` ⊃ `analyst` ⊃ `resident`. `@Roles('admin')` wpuszcza tylko administratora, `@Roles('analyst')` — analityka i administratora. Brak tokenu = 401, zbyt niska rola = 403.
-- Konta demonstracyjne (gdy `SEED_DEMO_USERS=true`):
-
-| Rola | E-mail | Hasło |
-|---|---|---|
-| Mieszkaniec | `mieszkaniec@echomesh.test` | `Mieszkaniec123!` |
-| Analityk | `analityk@echomesh.test` | `Analityk123!` |
-| Administrator | `admin@echomesh.test` | `Admin123!` |
+- Konta demonstracyjne (gdy `SEED_DEMO_USERS=true`): `mieszkaniec@`, `analityk@` i `admin@echomesh.test` — po jednym na rolę, do pracy lokalnej i testów integracyjnych; domyślne hasła są w `backend/src/users/demo-users.ts`. Strona logowania ich nie pokazuje. Na serwerze hasła trzeba zmienić albo konta usunąć — polecenie `npm run users` (patrz [cloud/README.md](cloud/README.md)).
+- **Zmiana hasła (v2):** każdy użytkownik zmienia hasło w menu konta (`PATCH /auth/password`: obecne + nowe hasło). Wszystkie wcześniejsze tokeny tego konta przestają działać (kolumna `users.password_changed_at` porównywana z `iat` tokenu w `AuthGuard`), a odpowiedź zawiera nowy token dla bieżącej sesji.
+- **Konta z serwera:** `npm run users -- list | create-admin | promote | password | delete-demo` — tworzenie administratora bez żadnej „furtki” na stronie, hasło wpisywane ukryte.
 
 - Zmienne `.env`: `JWT_SECRET` (w produkcji długi, losowy ciąg), `JWT_EXPIRES_IN_SECONDS`, `SEED_DEMO_USERS`. Po zmianie: `docker compose up -d --force-recreate backend`.
-- Nadanie roli ręcznie (do czasu panelu administratora): `docker compose exec db psql -U echomesh -d echomesh -c "UPDATE users SET role='analyst' WHERE email='jan@example.com'"`.
+- Nadanie roli: panel **Administracja** albo z serwera `docker compose exec backend npm run users -- promote <email>` (rola administratora).
 - Symulator nadal działa bez logowania (`POST /measurements` jest publiczny).
 
 ## Zgłoszenia hałasu (chatbot)
@@ -156,7 +153,7 @@ Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hała
 - W oknie czatu przycisk **„Mów zamiast pisać”** (rozpoznawanie mowy, Web Speech API, `pl-PL`) i opcja **„Czytaj odpowiedzi”** (synteza mowy). Działa w przeglądarkach z obsługą Web Speech API (Chrome / Edge / Safari); w pozostałych przycisk jest ukryty.
 
 ## Trasy piesze i rowerowe
-- **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych oraz wszystkie drogi rowerowe z obszaru `OSM_BBOX` (domyślnie centrum Wrocławia), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy.
+- **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych oraz wszystkie drogi rowerowe z obszaru `OSM_BBOX` (domyślnie cały Wrocław; pobierany kafelkami ok. 0,1° jeden po drugim), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Każdy pobrany kafelek trafia od razu do pamięci podręcznej na dysku (`/tmp/echomesh-osm` w kontenerze): jeśli import przerwie się w połowie (np. przeciążony serwer Overpass), ponowne uruchomienie bierze gotowe kafelki z dysku i pobiera z sieci tylko brakujące; po udanym zapisie do bazy pamięć jest czyszczona, więc kolejny import pobiera świeże dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy. Pomijane są drobne drogi, które dla tras po mieście nic nie wnoszą, a mnożą rozmiar grafu: dojazdy wewnątrz osiedli i do garaży (`highway=service`), drogi polne (`track`) oraz osobno narysowane chodniki i przejścia (`footway=sidewalk|crossing`) — pieszy idzie wtedy wzdłuż samej ulicy.
 - **`POST /routes/walk`**: punkt jest „przyciągany” do najbliższego wierzchołka grafu (indeks GIST, operator `<->`; dalej niż 500 m od drogi → 400), potem `pgr_dijkstra` (pgRouting) liczy najkrótszą trasę po nieskierowanym grafie. Do algorytmu trafiają tylko krawędzie z prostokąta wokół startu i celu, więc zapytanie nie ładuje całej sieci. Czas = dystans przy 5 km/h. Brak zaimportowanych dróg → 503, brak połączenia punktów → 404.
 - Na froncie: zakładka **Trasa** — punkty A i B wskazuje się kliknięciem na mapie, wynik (dystans, czas) widać w panelu, a niebieska linia na mapie.
 - **Rowerem (v2):** przy imporcie każdy odcinek dostaje z tagów OSM (`scripts/bike.ts`, testy `bike.test.ts`): `foot` (czy pieszo), `bike_forward` / `bike_backward` (czy rowerem w kierunku rysowania drogi i pod prąd — ulice jednokierunkowe, ronda, kontrapasy `oneway:bicycle=no` / `cycleway=opposite_lane`) oraz `bike_factor` — „wygodę” jako mnożnik długości: droga rowerowa lub pas rowerowy 1,0–1,05, osiedlowa 1,2, ruchliwa `primary` 1,8, chodnik z pozwoleniem dla rowerów 1,4; schody i `bicycle=no/dismount` wykluczone. Trasa rowerowa to Dijkstra po grafie **skierowanym** (`cost` / `reverse_cost`, −1 = zakaz), więc unika jazdy pod prąd i woli drogi rowerowe; czas liczony dla 15 km/h (pieszo 5 km/h). Kolumny są dopisywane do istniejącej tabeli (`ALTER … ADD COLUMN IF NOT EXISTS`, także przy starcie backendu), ale **drogi rowerowe pojawiają się dopiero po ponownym `npm run import:osm`**.

@@ -53,8 +53,8 @@ która wersja działa (`cat ~/echomesh/.current-tag`), a `deploy.sh` pamięta te
 3. **Domena**: na [duckdns.org](https://www.duckdns.org) zaloguj się (np. kontem GitHub), utwórz subdomenę
    (np. `echomesh-wro.duckdns.org`) i wpisz w niej Elastic IP.
 4. **Serwer**: zaloguj się (`ssh -i klucz.pem ubuntu@ELASTIC_IP`) i uruchom
-   `curl -fsSL https://raw.githubusercontent.com/sksooper/echomesh/main/cloud/setup-server.sh | bash`,
-   potem wyloguj się i zaloguj ponownie.
+   `curl -fsSL https://raw.githubusercontent.com/sksooper/echomesh/main/cloud/setup-server.sh -o setup-server.sh`
+   i `bash setup-server.sh`; na końcu musi pojawić się `Gotowe…` i wersje Dockera. Potem wyloguj się i zaloguj ponownie.
 5. **`.env` na serwerze**: `nano ~/echomesh/.env` — treść z `production.env.example`; sekrety wygeneruj
    poleceniem `openssl rand -hex 24`. W `DOMAIN` wpisz domenę z DuckDNS.
 6. **Klucz do wdrożeń** (osobny, tylko dla GitHub Actions) — na serwerze:
@@ -67,9 +67,31 @@ która wersja działa (`cat ~/echomesh/.current-tag`), a `deploy.sh` pamięta te
 9. **Dane** (raz, na serwerze):
    ```bash
    cd ~/echomesh
-   docker compose -f docker-compose.prod.yml exec backend npm run import:osm    # drogi do tras
+   # drogi do tras (całe miasto); import potrzebuje więcej pamięci niż działający backend (limit 384 MB)
+   docker compose -f docker-compose.prod.yml exec -e NODE_OPTIONS=--max-old-space-size=1024 backend npm run import:osm
    docker compose -f docker-compose.prod.yml exec backend npm run import:gtfs   # rozkład MPK
    ```
+
+## Konta: własny administrator i konta demo
+
+Administratora tworzy się **wyłącznie z serwera** (przez SSH) — na stronie nie ma żadnej „furtki”.
+Hasło wpisuje się ukryte (bez echa), więc nie trafia do historii poleceń ani logów. Wymagania: min. 12 znaków,
+mała i wielka litera, cyfra.
+
+```bash
+cd ~/echomesh
+C="docker compose -f docker-compose.prod.yml exec backend npm run users --"
+$C list                                       # konta i role
+$C create-admin twoj@email.pl "Imię Nazwisko"  # nowy administrator (zapyta o hasło)
+$C promote twoj@email.pl                       # albo: zarejestruj się na stronie i nadaj sobie rolę
+$C password admin@echomesh.test               # nowe hasło (np. dla kont demo); stare sesje wygasają
+$C delete-demo                                 # usuwa konta *@echomesh.test (najpierw własny admin!)
+```
+
+Konta demonstracyjne (`SEED_DEMO_USERS=true`) mają hasła zapisane w publicznym repozytorium — **przed
+pokazaniem aplikacji zmień je** (`password`). Po prezentacji: własny administrator → sprawdź logowanie →
+`SEED_DEMO_USERS=false` w `.env` i `up -d --force-recreate backend` → `delete-demo` (usuwa też zgłoszenia tych kont).
+`delete-demo` odmówi, jeśli nie ma innego administratora.
 
 ## Codzienna obsługa (na serwerze, w `~/echomesh`)
 
@@ -79,6 +101,7 @@ która wersja działa (`cat ~/echomesh/.current-tag`), a `deploy.sh` pamięta te
 | Logi backendu / Caddy | `docker compose -f docker-compose.prod.yml logs -f backend` / `… logs -f web` |
 | Działająca wersja | `cat .current-tag` (poprzednia: `cat .previous-tag`) |
 | Ręczne wycofanie | `bash deploy.sh --rollback` |
+| Konta (admin, hasła, demo) | `docker compose -f docker-compose.prod.yml exec backend npm run users -- list` (patrz wyżej) |
 | Zmiana `.env` | `docker compose -f docker-compose.prod.yml up -d --force-recreate backend` |
 | Kopia bazy | `docker compose -f docker-compose.prod.yml exec -T db pg_dump -U echomesh echomesh \| gzip > backup.sql.gz` |
 | Odświeżenie rozkładu (robi to też cron codziennie o 04:15; log: `gtfs-import.log`) | `docker compose -f docker-compose.prod.yml exec backend npm run import:gtfs` |
