@@ -26,9 +26,11 @@ const GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(
 
 export default function MapOverlay({ layers, onChange, transitTime, onTransitTimeChange, transitFeed, transitEmpty }: Props) {
   const { t } = useI18n();
-  // telefon: warstwy i legenda są schowane pod przyciskiem, żeby nie zasłaniały małej mapy (od sm: zawsze widoczne)
+  // Telefon: warstwy i legenda są schowane pod przyciskiem, żeby nie zasłaniały małej mapy. Zawsze widoczne są
+  // dopiero na ekranie, który jest i szeroki (≥ 640 px), i wysoki (> 500 px) — telefon obrócony poziomo ma
+  // ~667 px szerokości, ale tylko ~375 px wysokości, więc też dostaje przycisk "Warstwy".
   const [open, setOpen] = useState(false);
-  const visible = open ? 'block' : 'hidden sm:block';
+  const visible = open ? 'block' : 'hidden [@media(min-width:640px)_and_(min-height:501px)]:block';
   const toggles: { key: keyof Layers; label: string }[] = [
     { key: 'sensors', label: t('Czujniki') },
     { key: 'heat', label: t('Mapa termiczna') },
@@ -44,13 +46,13 @@ export default function MapOverlay({ layers, onChange, transitTime, onTransitTim
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="absolute right-3 top-3 z-10 flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-white/95 px-3 py-2 text-sm font-medium shadow sm:hidden"
+        className="absolute right-3 top-3 z-10 flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-white/95 px-3 py-2 text-sm font-medium shadow [@media(min-width:640px)_and_(min-height:501px)]:hidden"
       >
         <Icon name={open ? 'close' : 'layers'} size={16} />
         {t('Warstwy')}
       </button>
 
-      <div className={`absolute right-3 top-14 z-10 space-y-1 rounded-lg bg-white/95 p-3 text-sm shadow sm:top-3 ${visible}`}>
+      <div className={`absolute right-3 top-14 z-10 max-h-[calc(100%-4.5rem)] space-y-1 overflow-y-auto rounded-lg bg-white/95 p-3 text-sm shadow [@media(min-width:640px)_and_(min-height:501px)]:top-3 [@media(min-width:640px)_and_(min-height:501px)]:max-h-[calc(100%-1.5rem)] ${visible}`}>
         {toggles.map((t) => (
           <label key={t.key} className="flex cursor-pointer items-center gap-2 whitespace-nowrap">
             <input

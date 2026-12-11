@@ -12,8 +12,11 @@ type Props<T extends string> = {
 };
 
 /**
- * Zakładki panelu jako siatka "ikona + krótki podpis": wszystkie mieszczą się naraz, bez przewijania w poziomie
- * (także po angielsku i ukraińsku). Liczba przy ikonie (badge) zastępuje dopisek "(3)" w nazwie.
+ * Zakładki panelu jako siatka "ikona + podpis": wszystkie mieszczą się naraz, bez przewijania w poziomie.
+ * Podpis nie jest ucinany ("Zgłosze…"): dłuższy przechodzi do drugiej linii (z dzieleniem wyrazów w języku strony).
+ * Zakładka ma stałą wysokość (ikona + dwie linie tekstu), a zawartość jest w niej wyśrodkowana w pionie: krótki
+ * podpis nie zostawia pustej linii nad paskiem zaznaczenia, a wysokość paska — i rozmiar mapy — nie zmienia się
+ * przy zmianie języka ani roli (zakładka "Moderacja"). Liczba przy ikonie (badge) zastępuje dopisek "(3)" w nazwie.
  */
 export default function PanelTabs<T extends string>({ tabs, active, onSelect, placement, className = '' }: Props<T>) {
   return (
@@ -30,7 +33,7 @@ export default function PanelTabs<T extends string>({ tabs, active, onSelect, pl
             onClick={() => onSelect(tab.id)}
             aria-pressed={selected}
             title={tab.label}
-            className={`relative flex min-w-0 flex-col items-center gap-0.5 px-1 py-1.5 text-[11px] font-medium ${
+            className={`relative flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-medium ${
               selected ? 'text-slate-900' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -46,7 +49,8 @@ export default function PanelTabs<T extends string>({ tabs, active, onSelect, pl
                 </span>
               )}
             </span>
-            <span className="w-full truncate text-center">{tab.label}</span>
+            {/* do dwóch linii, wyśrodkowany */}
+            <span className="line-clamp-2 w-full hyphens-auto break-words text-center leading-[1.25]">{tab.label}</span>
           </button>
         );
       })}
