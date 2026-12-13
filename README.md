@@ -1,224 +1,225 @@
 # EchoMesh
 
+**English** | [Polski](README.pl.md)
+
 [![CI](https://github.com/sksooper/echomesh/actions/workflows/ci.yml/badge.svg)](https://github.com/sksooper/echomesh/actions/workflows/ci.yml)
 [![CD](https://github.com/sksooper/echomesh/actions/workflows/cd.yml/badge.svg)](https://github.com/sksooper/echomesh/actions/workflows/cd.yml)
 
-Chmurowa platforma do inteligentnego monitoringu hałasu miejskiego i zdarzeń akustycznych (Wrocław).
+A cloud platform for smart monitoring of urban noise and acoustic events (Wrocław, Poland).
 
-Projekt studencki budowany od zera, krok po kroku — każda zmiana ma osobny commit.
+A student project built from scratch, step by step — every change is a separate commit.
 
-**Status:** wersja v1 (MVP) gotowa — trwa rozwój wersji v2 (final).
+**Status:** version **v2.0.0** (final) — running on AWS EC2, deployed automatically (CI/CD).
 
 ## Stack
 - Frontend: React + Vite + TypeScript + Tailwind CSS
-- Backend: NestJS (TypeScript), sterownik `pg`
-- Baza: PostgreSQL 16 + PostGIS + pgRouting
-- Infrastruktura: Docker Compose, GitHub Actions (CI/CD), GitHub Container Registry, AWS EC2, Caddy (HTTPS)
+- Backend: NestJS (TypeScript), `pg` driver
+- Database: PostgreSQL 16 + PostGIS + pgRouting
+- Infrastructure: Docker Compose, GitHub Actions (CI/CD), GitHub Container Registry, AWS EC2, Caddy (HTTPS)
 
-## Uruchomienie
+## Getting started
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
-- Aplikacja: http://localhost:5173 (karta „Stan systemu”)
+- App: http://localhost:5173 (system status card)
 - API: http://localhost:3000/health
 
-## Przydatne komendy
-| Sytuacja | Komenda |
+## Useful commands
+| Situation | Command |
 |---|---|
-| Start w tle | `docker compose up -d` |
-| Zmiana zależności (`package.json`) | `docker compose up -d --build -V` |
-| Zmiana `.env` | `docker compose up -d --force-recreate backend` |
-| Logi | `docker compose logs -f backend` |
-| Reset bazy do danych demo | `docker compose down -v` (kasuje wolumen!) |
+| Start in the background | `docker compose up -d` |
+| Dependencies changed (`package.json`) | `docker compose up -d --build -V` |
+| `.env` changed | `docker compose up -d --force-recreate backend` |
+| Logs | `docker compose logs -f backend` |
+| Reset the database to demo data | `docker compose down -v` (deletes the volume!) |
 
-Skrypt `db/init.sql` wykonuje się tylko na pustym wolumenie — po jego zmianie potrzebny jest `down -v`.
+The `db/init.sql` script runs only on an empty volume — after changing it you need `down -v`.
 
-## API (stan na v1, sesja 2)
-| Metoda | Ścieżka | Opis |
+## API
+| Method | Path | Description |
 |---|---|---|
-| GET | `/health` | stan API i bazy (wersje PostGIS / pgRouting) — publiczny |
-| POST | `/auth/register` | rejestracja konta mieszkańca, zwraca `{ token, user }` — publiczny |
-| POST | `/auth/login` | logowanie, zwraca `{ token, user }` — publiczny |
-| GET | `/auth/me` | zalogowany użytkownik (przywracanie sesji) |
-| PATCH | `/auth/password` | `{ currentPassword, newPassword }` — zmiana własnego hasła; zwraca nowy token, stare przestają działać |
-| POST | `/chat/report` | zgłoszenie hałasu `{ message, lat, lng }` — analiza, weryfikacja z wydarzeniami, odpowiedź chatbota i plan ochrony przed hałasem (`protection`) |
-| POST | `/protection/feedback` | ocena planu ochrony `{ reportId, helpful, entryIds }` — tylko autor zgłoszenia (cudze → 404) |
-| GET | `/protection/kb` | baza wiedzy planów ochrony z liczbą ocen 👍/👎 — **analityk** |
-| GET | `/chat/reports/mine` | własne zgłoszenia użytkownika ze statusami |
-| GET | `/chat/reports?review=pending` | kolejka moderacji (z treścią zgłoszeń) — **analityk** |
-| POST | `/routes/walk` | najkrótsza trasa piesza `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
-| GET | `/transit/stops` | przystanki komunikacji miejskiej (z importu GTFS) |
-| GET | `/transit/stops/:id/departures` | najbliższe odjazdy z przystanku (3 h) + hałas komunikacji w tej godzinie i najbliższy czujnik + ważność rozkładu |
-| GET | `/transit/segments` | odcinki tras między przystankami z liczbą przejazdów tramwajów i autobusów (3 typy dni × 24 h) |
-| POST | `/routes/quiet` | cicha trasa pieszo lub rowerem + najkrótsza do porównania `{ mode?, from, to, sensitivity?, maxDetour? }` → `{ mode, quiet, direct, detourLimited, … }` |
-| GET | `/stats/kpi?hours=24` | wskaźniki KPI: średni hałas, czujniki online, anomalie, godzina szczytu — **analityk** |
-| GET | `/stats/hourly?hours=24&sensorId=1` | średnie godzinowe per czujnik (dane do wykresu) — **analityk** |
-| GET | `/stats/export?hours=24` | raport CSV (separator `;`, przecinek dziesiętny, BOM UTF-8 — otwiera się poprawnie w polskim Excelu) — **analityk** |
+| GET | `/health` | API and database status (PostGIS / pgRouting versions) — public |
+| POST | `/auth/register` | register a resident account, returns `{ token, user }` — public |
+| POST | `/auth/login` | log in, returns `{ token, user }` — public |
+| GET | `/auth/me` | the logged-in user (session restore) |
+| PATCH | `/auth/password` | `{ currentPassword, newPassword }` — change your own password; returns a new token, old tokens stop working |
+| POST | `/chat/report` | noise report `{ message, lat, lng }` — analysis, check against city events, chatbot reply and a noise protection plan (`protection`) |
+| POST | `/protection/feedback` | rate a protection plan `{ reportId, helpful, entryIds }` — report author only (someone else's → 404) |
+| GET | `/protection/kb` | protection-plan knowledge base with 👍/👎 counts — **analyst** |
+| GET | `/chat/reports/mine` | the user's own reports with their statuses |
+| GET | `/chat/reports?review=pending` | moderation queue (with report contents) — **analyst** |
+| POST | `/routes/walk` | shortest walking route `{ from: { lat, lng }, to: { lat, lng } }` → `{ coordinates, distanceM, durationMin }` |
+| GET | `/transit/stops` | public transport stops (from the GTFS import) |
+| GET | `/transit/stops/:id/departures` | next departures from a stop (3 h) + transit noise in that hour, the nearest sensor and timetable validity |
+| GET | `/transit/segments` | route segments between stops with tram and bus trip counts (3 day types × 24 h) |
+| POST | `/routes/quiet` | quiet route on foot or by bike + the shortest one for comparison `{ mode?, from, to, sensitivity?, maxDetour? }` → `{ mode, quiet, direct, detourLimited, … }` |
+| GET | `/stats/kpi?hours=24` | KPIs: average noise, sensors online, anomalies, peak hour — **analyst** |
+| GET | `/stats/hourly?hours=24&sensorId=1` | hourly averages per sensor (chart data) — **analyst** |
+| GET | `/stats/export?hours=24` | CSV report (`;` separator, decimal comma, UTF-8 BOM — opens correctly in Polish Excel) — **analyst** |
 | PATCH | `/sensors/:id/status` | `{ status: "active" \| "inactive" \| "maintenance" }` — **admin** |
-| GET | `/users` | lista użytkowników — **admin** |
-| PATCH | `/users/:id/role` | `{ role: "resident" \| "analyst" \| "admin" }` — **admin** (własnej roli zmienić nie można) |
-| PATCH | `/chat/reports/:id/review` | `{ decision: "approved" \| "rejected" }` — **analityk**; zatwierdzenie tworzy alert na mapie |
-| GET | `/sensors` | lista czujników z ostatnim odczytem i flagą `stale` |
-| GET | `/sensors/:id` | szczegóły jednego czujnika |
-| POST | `/measurements` | nowy pomiar `{ "sensorId": 1, "dbLevel": 72.5 }` (publiczny) |
-| GET | `/measurements?sensorId=1&hours=24` | historia odczytów czujnika |
-| GET | `/alerts?hours=24&minDb=75&sensorId=2&source=report&limit=50` | strumień alertów (filtry opcjonalne; `source`: `measurement` / `report`) |
-| GET | `/city-events?scope=current` | wydarzenia miejskie: `current` (trwające + zaplanowane), `active`, `all` |
-| GET | `/city-events/:id` | jedno wydarzenie |
-| POST | `/city-events` | nowe wydarzenie `{ title, startTime, endTime, lat, lng }` — **admin** |
-| PATCH | `/city-events/:id` | zmiana wybranych pól (`lat` i `lng` razem) — **admin** |
-| DELETE | `/city-events/:id` | usunięcie wydarzenia (204) — **admin** |
+| GET | `/users` | user list — **admin** |
+| PATCH | `/users/:id/role` | `{ role: "resident" \| "analyst" \| "admin" }` — **admin** (you cannot change your own role) |
+| PATCH | `/chat/reports/:id/review` | `{ decision: "approved" \| "rejected" }` — **analyst**; approval creates an alert on the map |
+| GET | `/sensors` | sensor list with the latest reading and a `stale` flag |
+| GET | `/sensors/:id` | a single sensor's details |
+| POST | `/measurements` | new measurement `{ "sensorId": 1, "dbLevel": 72.5 }` (public) |
+| GET | `/measurements?sensorId=1&hours=24` | a sensor's reading history |
+| GET | `/alerts?hours=24&minDb=75&sensorId=2&source=report&limit=50` | alert stream (optional filters; `source`: `measurement` / `report`) |
+| GET | `/city-events?scope=current` | city events: `current` (ongoing + scheduled), `active`, `all` |
+| GET | `/city-events/:id` | a single event |
+| POST | `/city-events` | new event `{ title, startTime, endTime, lat, lng }` — **admin** |
+| PATCH | `/city-events/:id` | update selected fields (`lat` and `lng` together) — **admin** |
+| DELETE | `/city-events/:id` | delete an event (204) — **admin** |
 
-Walidacja: `sensorId` ≥ 1 (czujnik musi istnieć i być aktywny), `dbLevel` w zakresie 0–200.
+Validation: `sensorId` ≥ 1 (the sensor must exist and be active), `dbLevel` in the range 0–200.
 
-## Alerty
-- Pomiar >= `ALERT_THRESHOLD_DB` (domyślnie 75 dB) tworzy alert (`alertCreated: true` w odpowiedzi `POST /measurements`).
-- Ochrona przed zalewem: maksymalnie jeden alert na czujnik w ciągu `ALERT_COOLDOWN_SECONDS` (domyślnie 60 s).
-- Ważność: >= 85 dB krytyczny, w przeciwnym razie ostrzeżenie (liczona na froncie).
+## Alerts
+- A measurement >= `ALERT_THRESHOLD_DB` (75 dB by default) creates an alert (`alertCreated: true` in the `POST /measurements` response).
+- Flood protection: at most one alert per sensor within `ALERT_COOLDOWN_SECONDS` (60 s by default).
+- Severity: >= 85 dB critical, otherwise a warning (computed in the frontend).
 
-## Symulator strumienia danych
+## Data stream simulator
 ```powershell
-.\scripts\simulate.ps1                        # Windows PowerShell, czujniki 1-5 co 2 s
+.\scripts\simulate.ps1                        # Windows PowerShell, sensors 1-5 every 2 s
 .\scripts\simulate.ps1 -Sensors 1,3 -Interval 5
 ```
 ```bash
 bash scripts/simulate.sh                      # Linux / macOS / Git Bash
 SENSORS="1 3" INTERVAL=5 bash scripts/simulate.sh
 ```
-Karty czujników na stronie głównej odświeżają się co 5 s. Odczyt starszy niż 60 min jest szary (nieaktualny).
+Sensor cards on the home page refresh every 5 s. A reading older than 60 min is grey (stale).
 
-## Mapa i model hałasu (frontend)
-- Mapa: Leaflet + kafelki OpenStreetMap (© autorzy OpenStreetMap, ODbL). Znaczniki czujników mają kolor wg poziomu dB i pulsują, gdy odczyt jest świeży; szary = brak odczytu lub starszy niż 60 min.
-- Kliknięcie czujnika na mapie lub na liście zaznacza go po obu stronach i przesuwa mapę.
-- Mapa termiczna: obraz rysowany na `<canvas>` z modelu IDW — `idw = Σ(dB/d²) / Σ(1/d²)` — zmieszanego z tłem 50 dB; wpływ czujnika wygasa płynnie do 1500 m (`lib/noise-model.ts`, `lib/heatmap.ts`).
-- Warstwy (czujniki / mapa termiczna / wydarzenia / zgłoszenia / hałas komunikacji / przystanki) można włączać i wyłączać w prawym górnym rogu mapy; legenda jest w lewym dolnym rogu.
+## Map and noise model (frontend)
+- Map: Leaflet + OpenStreetMap tiles (© OpenStreetMap contributors, ODbL). Sensor markers are coloured by dB level and pulse when the reading is fresh; grey = no reading or older than 60 min.
+- Clicking a sensor on the map or in the list selects it on both sides and pans the map.
+- Heat map: an image drawn on a `<canvas>` from an IDW model — `idw = Σ(dB/d²) / Σ(1/d²)` — blended with a 50 dB background; a sensor's influence fades smoothly up to 1500 m (`lib/noise-model.ts`, `lib/heatmap.ts`).
+- Layers (sensors / heat map / events / reports / public transport noise / stops) can be toggled in the top-right corner of the map; the legend is in the bottom-left corner.
 
-## Wydarzenia miejskie (CityEvents)
-- Strefa wydarzenia to koło o promieniu `EVENT_RADIUS_M` (domyślnie 300 m) wokół punktu. Na mapie: trwające = fioletowa pełna linia, zaplanowane = szara przerywana.
-- Alert z pomiaru dostaje dopisek „(w pobliżu trwa wydarzenie: …)”, gdy czujnik leży w strefie trwającego wydarzenia (`CityEventsService.findActiveNear`, odległość w metrach przez `::geography`).
-- Model hałasu dolicza do +20 dB w środku strefy trwającego wydarzenia (malejąco do 1,5 × promienia).
-- Przykład (PowerShell):
+## City events (CityEvents)
+- An event zone is a circle with radius `EVENT_RADIUS_M` (300 m by default) around a point. On the map: ongoing = solid purple line, scheduled = dashed grey.
+- An alert from a measurement gets the note "(an event is taking place nearby: …)" when the sensor lies inside the zone of an ongoing event (`CityEventsService.findActiveNear`, distance in metres via `::geography`).
+- The noise model adds up to +20 dB in the centre of an ongoing event's zone (decreasing to 1.5 × the radius).
+- Example (PowerShell):
 ```powershell
-$e = '{"title":"Koncert testowy","startTime":"2026-11-20T18:00:00Z","endTime":"2026-11-20T22:00:00Z","lat":51.1100,"lng":17.0322}'
+$e = '{"title":"Test concert","startTime":"2026-11-20T18:00:00Z","endTime":"2026-11-20T22:00:00Z","lat":51.1100,"lng":17.0322}'
 Invoke-RestMethod -Method Post -Uri http://localhost:3000/city-events -ContentType application/json -Body $e
 ```
-- Zapis, edycja i usuwanie wydarzeń: tylko rola `admin`.
+- Creating, editing and deleting events: `admin` role only.
 
-## Uwierzytelnianie i role
-- Rejestracja tworzy konto **mieszkańca**; hasło jest skracane algorytmem scrypt (losowa sól). Logowanie zwraca token JWT (HS256, domyślnie 8 h), który frontend wysyła w `Authorization: Bearer <token>`.
-- Globalne strażniki: `AuthGuard` (token → użytkownik z bazy, przy każdym żądaniu) i `RolesGuard`. **Każdy endpoint wymaga logowania**, chyba że ma `@Public()`: `/health`, `/auth/register`, `/auth/login` i `POST /measurements` (symulator nie ma konta).
-- Role dziedziczą uprawnienia: `admin` ⊃ `analyst` ⊃ `resident`. `@Roles('admin')` wpuszcza tylko administratora, `@Roles('analyst')` — analityka i administratora. Brak tokenu = 401, zbyt niska rola = 403.
-- Konta demonstracyjne (gdy `SEED_DEMO_USERS=true`): `mieszkaniec@`, `analityk@` i `admin@echomesh.test` — po jednym na rolę, do pracy lokalnej i testów integracyjnych; domyślne hasła są w `backend/src/users/demo-users.ts`. Strona logowania ich nie pokazuje. Na serwerze hasła trzeba zmienić albo konta usunąć — polecenie `npm run users` (patrz [cloud/README.md](cloud/README.md)).
-- **Zmiana hasła (v2):** każdy użytkownik zmienia hasło w menu konta (`PATCH /auth/password`: obecne + nowe hasło). Wszystkie wcześniejsze tokeny tego konta przestają działać (kolumna `users.password_changed_at` porównywana z `iat` tokenu w `AuthGuard`), a odpowiedź zawiera nowy token dla bieżącej sesji.
-- **Konta z serwera:** `npm run users -- list | create-admin | promote | password | delete-demo` — tworzenie administratora bez żadnej „furtki” na stronie, hasło wpisywane ukryte.
+## Authentication and roles
+- Registration creates a **resident** account; the password is hashed with scrypt (random salt). Logging in returns a JWT (HS256, 8 h by default) that the frontend sends as `Authorization: Bearer <token>`.
+- Global guards: `AuthGuard` (token → user from the database, on every request) and `RolesGuard`. **Every endpoint requires login** unless it has `@Public()`: `/health`, `/auth/register`, `/auth/login` and `POST /measurements` (the simulator has no account).
+- Roles inherit permissions: `admin` ⊃ `analyst` ⊃ `resident`. `@Roles('admin')` lets in administrators only, `@Roles('analyst')` — analysts and administrators. No token = 401, role too low = 403.
+- Demo accounts (when `SEED_DEMO_USERS=true`): `mieszkaniec@`, `analityk@` and `admin@echomesh.test` — one per role, for local work and integration tests; the default passwords are in `backend/src/users/demo-users.ts`. The login page does not show them. On the server their passwords must be changed or the accounts deleted — `npm run users` command (see [cloud/README.md](cloud/README.md), in Polish).
+- **Password change (v2):** every user changes their password in the account menu (`PATCH /auth/password`: current + new password). All earlier tokens of that account stop working (the `users.password_changed_at` column is compared with the token's `iat` in `AuthGuard`), and the response contains a new token for the current session.
+- **Accounts from the server:** `npm run users -- list | create-admin | promote | password | delete-demo` — creating an administrator without any "back door" on the website, with the password typed in hidden.
 
-- Zmienne `.env`: `JWT_SECRET` (w produkcji długi, losowy ciąg), `JWT_EXPIRES_IN_SECONDS`, `SEED_DEMO_USERS`. Po zmianie: `docker compose up -d --force-recreate backend`.
-- Nadanie roli: panel **Administracja** albo z serwera `docker compose exec backend npm run users -- promote <email>` (rola administratora).
-- Symulator nadal działa bez logowania (`POST /measurements` jest publiczny).
+- `.env` variables: `JWT_SECRET` (a long random string in production), `JWT_EXPIRES_IN_SECONDS`, `SEED_DEMO_USERS`. After a change: `docker compose up -d --force-recreate backend`.
+- Granting a role: the **Administration** panel, or from the server `docker compose exec backend npm run users -- promote <email>` (administrator role).
+- The simulator still works without logging in (`POST /measurements` is public).
 
-## Zgłoszenia hałasu (chatbot)
-- Zalogowany użytkownik klika **„Zgłoś hałas”** (lewy górny róg mapy), opisuje hałas i **wskazuje miejsce na mapie** (kliknięcie albo przeciągnięcie znacznika-rombu).
-- Backend analizuje treść regułami (`chatbot/analysis.ts`, słowa kluczowe PL/EN/UA): czy to hałas, jaki typ (muzyka, remont, ruch, alarm, petardy, głosy, zwierzęta), czy na zewnątrz / w budynku, kiedy (np. „wczoraj o 22”), czy zgłoszenie jest wiarygodne (np. nie dotyczy przyszłości, nie jest „testem”), oraz dobiera 2–3 porady.
-- Weryfikacja z harmonogramem wydarzeń (`ChatbotService.verify`): najpierw **po lokalizacji** (trwające wydarzenie w promieniu `EVENT_RADIUS_M`), potem **po nazwie z treści** (`chatbot/event-matcher.ts`). Wynik zapisany w `chat_reports.status`:
+## Noise reports (chatbot)
+- A logged-in user clicks **"Report noise"** (top-left corner of the map), describes the noise and **marks the place on the map** (a click or dragging the diamond marker).
+- The backend analyses the text with rules (`chatbot/analysis.ts`, PL/EN/UA keywords): whether it is noise, what type (music, renovation, traffic, alarm, firecrackers, voices, animals), outdoors / indoors, when (e.g. "yesterday at 10 pm"), whether the report is credible (e.g. not about the future, not a "test"), and picks 2–3 tips.
+- Verification against the event schedule (`ChatbotService.verify`): first **by location** (an ongoing event within `EVENT_RADIUS_M`), then **by a name in the text** (`chatbot/event-matcher.ts`). The result is stored in `chat_reports.status`:
 
-| Status | Znaczenie | Moderacja (`review_status`) |
+| Status | Meaning | Moderation (`review_status`) |
 |---|---|---|
-| `planned` | hałas zaplanowany (wydarzenie), zgłoszenie odrzucone automatycznie | `none` |
-| `needs_info` | treść nie opisuje hałasu lub jest niewiarygodna — prośba o doprecyzowanie | `none` |
-| `incident` | prawdziwy incydent, czeka na analityka | `pending` |
+| `planned` | planned noise (an event), report rejected automatically | `none` |
+| `needs_info` | the text does not describe noise or is not credible — a request for details | `none` |
+| `incident` | a real incident, waiting for an analyst | `pending` |
 
-- Limit zgłoszeń: `CHAT_MAX_REPORTS_PER_HOUR` (domyślnie 10 na użytkownika; po przekroczeniu 429).
-- Pole `chat_reports.analysis` (JSONB) przechowuje szczegóły analizy (typ hałasu, miejsce, uwagi, `usedLlm`).
+- Report limit: `CHAT_MAX_REPORTS_PER_HOUR` (10 per user by default; 429 when exceeded).
+- The `chat_reports.analysis` field (JSONB) stores the analysis details (noise type, place, notes, `usedLlm`).
 
-### LLM (analiza zgłoszeń)
-- Gdy ustawiony jest `LLM_API_KEY`, treść analizuje model językowy (API zgodne z OpenAI, domyślnie Groq: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS`). **Jedno zapytanie na zgłoszenie**, krótki angielski prompt, pamięć podręczna 10 min.
-- Model zwraca JSON: czy to hałas, wiarygodność, nazwa wydarzenia (z listy trwających), typ, miejsce, czas, porady. Odpowiedź jest **walidowana** (nieznane pola i wartości są odrzucane); treść zgłoszenia trafia do promptu jako dane w znaczniku `<report>`, a nie jako polecenia.
-- Bez klucza, przy timeoucie, błędzie HTTP lub niepoprawnej odpowiedzi chatbot **sam przechodzi na reguły** (tryb awaryjny) — zgłoszenia działają zawsze. Po zmianie `.env`: `docker compose up -d --force-recreate backend`.
+### LLM (report analysis)
+- When `LLM_API_KEY` is set, the text is analysed by a language model (OpenAI-compatible API, Groq by default: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS`). **One request per report**, a short English prompt, a 10-minute cache.
+- The model returns JSON: whether it is noise, credibility, event name (from the list of ongoing ones), type, place, time, tips. The response is **validated** (unknown fields and values are rejected); the report text goes into the prompt as data inside a `<report>` tag, not as instructions.
+- Without a key, on timeout, an HTTP error or an invalid response, the chatbot **falls back to the rules by itself** (fallback mode) — reports always work. After changing `.env`: `docker compose up -d --force-recreate backend`.
 
-### Moderacja i alerty ze zgłoszeń
-- Zgłoszenia `incident` trafiają do kolejki (zakładka **Moderacja** dla analityka i administratora). **Zatwierdzenie** w jednej transakcji ustawia `review_status = approved` i tworzy alert `source = report` — widoczny dla wszystkich jako marker na mapie i w strumieniu zdarzeń, **bez treści zgłoszenia** (prywatność). **Odrzucenie** tylko zmienia status.
-- Mieszkaniec widzi stan swoich zgłoszeń w zakładce **Zgłoszenia** (zaplanowane / do doprecyzowania / czeka / zatwierdzone / odrzucone).
+### Moderation and alerts from reports
+- `incident` reports go to a queue (the **Moderation** tab for analysts and administrators). **Approval**, in a single transaction, sets `review_status = approved` and creates an alert with `source = report` — visible to everyone as a map marker and in the event stream, **without the report text** (privacy). **Rejection** only changes the status.
+- A resident sees the state of their reports in the **Reports** tab (planned / needs details / waiting / approved / rejected).
 
-### Plan ochrony przed hałasem (RAG, v2)
-Druga innowacja projektu obok analizy zgłoszeń przez LLM: po zgłoszeniu hałasu chatbot dołącza **osobisty plan ochrony** oparty na **bazie wiedzy** (Retrieval-Augmented Generation). Model nie wymyśla porad — układa plan wyłącznie z wybranych, sprawdzonych wpisów i podaje przy każdym kroku ich numery.
-- **Baza wiedzy** (`backend/src/protection/knowledge-base.ts`): ok. 20 krótkich porad PL / EN / UA ze źródłami (zalecenia WHO 1999 i 2009, art. 51 Kodeksu wykroczeń, Straż Miejska 986, akustyka budowlana, norma EN 352…) i tagami: typ hałasu, noc / dzień, w budynku / na zewnątrz, zaplanowane wydarzenie, horyzont (*teraz* / *na noc* / *jeśli się powtarza*). Przy starcie backend kopiuje plik do tabeli `kb_entries` (wpisy usunięte z pliku znikają z bazy) — zmiana porad = edycja pliku i restart.
-- **Retrieval** (`protection/kb-schema.ts`): ranking hybrydowy w PostgreSQL — dopasowanie tagów do zgłoszenia (typ hałasu, cisza nocna 22–6, miejsce, wydarzenie) + wyszukiwanie pełnotekstowe (`tsvector`, rdzenie słów z treści zgłoszenia) + premia z ocen użytkowników. Do planu trafiają najlepsze wpisy, maks. 2 na horyzont.
-- **Kontekst:** poziom hałasu z najbliższego aktywnego czujnika (do 800 m, odczyt do 15 min), a gdy go brak — typowy poziom dla rodzaju hałasu; koniec trwającego wydarzenia.
-- **Generation** (`protection/plan-llm.ts`): gdy działa LLM, model dostaje kontekst i ponumerowane wpisy i zwraca JSON z krokami w języku użytkownika. Odpowiedź jest sprawdzana (znane horyzonty, długość, **każdy krok musi wskazywać istniejący wpis**); w przeciwnym razie (lub bez klucza) plan z reguł — każdy wpis to jeden krok.
-- **Kalkulator ekspozycji** (frontend, `lib/exposure.ts`): przełączniki środków (zamknięte okno −15 dB, pokój po cichej stronie −7 dB, zatyczki −20 dB, szum — maskuje) przeliczają szacowany poziom przy uchu i porównują go z zaleceniem WHO (30 dB nocą w sypialni, 35 dB w dzień). Środki polecone w planie są zaznaczone na start. To przybliżenie, nie pomiar.
-- **Oceny 👍 / 👎** pod planem (`POST /protection/feedback`, tabela `kb_feedback`) zmieniają ranking wpisów; administrator widzi bazę wiedzy z liczbą ocen w zakładce **Administracja**.
+### Noise protection plan (RAG, v2)
+The project's second innovation next to LLM report analysis: after a noise report the chatbot attaches a **personal protection plan** based on a **knowledge base** (Retrieval-Augmented Generation). The model does not invent tips — it builds the plan only from selected, verified entries and cites their numbers at every step.
+- **Knowledge base** (`backend/src/protection/knowledge-base.ts`): about 20 short tips in PL / EN / UA with sources (WHO guidelines 1999 and 2009, art. 51 of the Polish Code of Petty Offences, Municipal Police 986, building acoustics, EN 352 standard…) and tags: noise type, night / day, indoors / outdoors, scheduled event, horizon (*now* / *for the night* / *if it repeats*). On startup the backend copies the file into the `kb_entries` table (entries removed from the file disappear from the database) — changing tips = editing the file and restarting.
+- **Retrieval** (`protection/kb-schema.ts`): hybrid ranking in PostgreSQL — matching tags to the report (noise type, quiet hours 22–6, place, event) + full-text search (`tsvector`, word stems from the report text) + a bonus from user ratings. The best entries go into the plan, at most 2 per horizon.
+- **Context:** the noise level from the nearest active sensor (up to 800 m, reading up to 15 min old), or — if there is none — a typical level for the noise type; the end of an ongoing event.
+- **Generation** (`protection/plan-llm.ts`): when the LLM works, the model receives the context and numbered entries and returns JSON with steps in the user's language. The response is checked (known horizons, length, **every step must point to an existing entry**); otherwise (or without a key) the plan comes from rules — each entry is one step.
+- **Exposure calculator** (frontend, `lib/exposure.ts`): toggles for measures (closed window −15 dB, a room on the quiet side −7 dB, earplugs −20 dB, white noise — masks) recalculate the estimated level at the ear and compare it with the WHO recommendation (30 dB at night in the bedroom, 35 dB during the day). Measures recommended in the plan are pre-selected. This is an approximation, not a measurement.
+- **👍 / 👎 ratings** under the plan (`POST /protection/feedback`, `kb_feedback` table) change the ranking of entries; the administrator sees the knowledge base with rating counts in the **Administration** tab.
 
-### Głos
-- W oknie czatu przycisk **„Mów zamiast pisać”** (rozpoznawanie mowy, Web Speech API, `pl-PL`) i opcja **„Czytaj odpowiedzi”** (synteza mowy). Działa w przeglądarkach z obsługą Web Speech API (Chrome / Edge / Safari); w pozostałych przycisk jest ukryty.
+### Voice
+- The chat window has a **"Speak instead of typing"** button (speech recognition, Web Speech API) and a **"Read replies aloud"** option (speech synthesis). Works in browsers that support the Web Speech API (Chrome / Edge / Safari); elsewhere the button is hidden.
 
-## Trasy piesze i rowerowe
-- **Import dróg z OpenStreetMap** (jednorazowo, wymaga internetu w kontenerze): `docker compose exec backend npm run import:osm`. Skrypt pobiera przez Overpass API drogi i ścieżki dostępne dla pieszych oraz wszystkie drogi rowerowe z obszaru `OSM_BBOX` (domyślnie cały Wrocław; pobierany kafelkami ok. 0,1° jeden po drugim), buduje graf (`road_vertices` = węzły OSM, `road_edges` = odcinki między sąsiednimi węzłami) i zapisuje go w jednej transakcji; ponowne uruchomienie zastępuje dane. Każdy pobrany kafelek trafia od razu do pamięci podręcznej na dysku (`/tmp/echomesh-osm` w kontenerze): jeśli import przerwie się w połowie (np. przeciążony serwer Overpass), ponowne uruchomienie bierze gotowe kafelki z dysku i pobiera z sieci tylko brakujące; po udanym zapisie do bazy pamięć jest czyszczona, więc kolejny import pobiera świeże dane. Tabele powstają w skrypcie (`IF NOT EXISTS`), więc nie trzeba kasować bazy. Pomijane są drobne drogi, które dla tras po mieście nic nie wnoszą, a mnożą rozmiar grafu: dojazdy wewnątrz osiedli i do garaży (`highway=service`), drogi polne (`track`) oraz osobno narysowane chodniki i przejścia (`footway=sidewalk|crossing`) — pieszy idzie wtedy wzdłuż samej ulicy.
-- **`POST /routes/walk`**: punkt jest „przyciągany” do najbliższego wierzchołka grafu (indeks GIST, operator `<->`; dalej niż 500 m od drogi → 400), potem `pgr_dijkstra` (pgRouting) liczy najkrótszą trasę po nieskierowanym grafie. Do algorytmu trafiają tylko krawędzie z prostokąta wokół startu i celu, więc zapytanie nie ładuje całej sieci. Czas = dystans przy 5 km/h. Brak zaimportowanych dróg → 503, brak połączenia punktów → 404.
-- Na froncie: zakładka **Trasa** — punkty A i B wskazuje się kliknięciem na mapie, wynik (dystans, czas) widać w panelu, a niebieska linia na mapie.
-- **Rowerem (v2):** przy imporcie każdy odcinek dostaje z tagów OSM (`scripts/bike.ts`, testy `bike.test.ts`): `foot` (czy pieszo), `bike_forward` / `bike_backward` (czy rowerem w kierunku rysowania drogi i pod prąd — ulice jednokierunkowe, ronda, kontrapasy `oneway:bicycle=no` / `cycleway=opposite_lane`) oraz `bike_factor` — „wygodę” jako mnożnik długości: droga rowerowa lub pas rowerowy 1,0–1,05, osiedlowa 1,2, ruchliwa `primary` 1,8, chodnik z pozwoleniem dla rowerów 1,4; schody i `bicycle=no/dismount` wykluczone. Trasa rowerowa to Dijkstra po grafie **skierowanym** (`cost` / `reverse_cost`, −1 = zakaz), więc unika jazdy pod prąd i woli drogi rowerowe; czas liczony dla 15 km/h (pieszo 5 km/h). Kolumny są dopisywane do istniejącej tabeli (`ALTER … ADD COLUMN IF NOT EXISTS`, także przy starcie backendu), ale **drogi rowerowe pojawiają się dopiero po ponownym `npm run import:osm`**.
-- Ograniczenia: punkt przyciągany jest do węzła, a nie do dowolnego miejsca na odcinku. `POST /routes/walk` zwraca samą najkrótszą trasę; trasa uwzględniająca hałas to `POST /routes/quiet` (niżej).
+## Walking and cycling routes
+- **Importing roads from OpenStreetMap** (once, needs internet access in the container): `docker compose exec backend npm run import:osm`. Through the Overpass API the script downloads roads and paths accessible to pedestrians plus all cycleways in the `OSM_BBOX` area (the whole of Wrocław by default; downloaded in tiles of about 0.1°, one after another), builds a graph (`road_vertices` = OSM nodes, `road_edges` = segments between neighbouring nodes) and saves it in a single transaction; running it again replaces the data. Every downloaded tile goes straight into an on-disk cache (`/tmp/echomesh-osm` in the container): if the import breaks halfway (e.g. an overloaded Overpass server), the next run takes the finished tiles from disk and downloads only the missing ones; after a successful database write the cache is cleared, so the next import fetches fresh data. The tables are created by the script (`IF NOT EXISTS`), so there is no need to wipe the database. Minor roads that add nothing to city routes but multiply the graph size are skipped: access roads inside housing estates and to garages (`highway=service`), field tracks (`track`) and separately drawn sidewalks and crossings (`footway=sidewalk|crossing`) — the pedestrian then walks along the street itself.
+- **`POST /routes/walk`**: a point is "snapped" to the nearest graph vertex (GIST index, `<->` operator; further than 500 m from a road → 400), then `pgr_dijkstra` (pgRouting) computes the shortest route on an undirected graph. Only edges inside a rectangle around the start and the destination go into the algorithm, so the query does not load the whole network. Time = distance at 5 km/h. No imported roads → 503, points not connected → 404.
+- In the frontend: the **Route** tab — points A and B are picked by clicking on the map, the result (distance, time) is shown in the panel and as a blue line on the map.
+- **By bike (v2):** during import every segment gets, from OSM tags (`scripts/bike.ts`, tests `bike.test.ts`): `foot` (walkable or not), `bike_forward` / `bike_backward` (rideable in the drawing direction of the road and against it — one-way streets, roundabouts, contraflow lanes `oneway:bicycle=no` / `cycleway=opposite_lane`) and `bike_factor` — "comfort" as a length multiplier: cycleway or bike lane 1.0–1.05, residential street 1.2, busy `primary` 1.8, sidewalk with bikes allowed 1.4; steps and `bicycle=no/dismount` excluded. A bike route is Dijkstra on a **directed** graph (`cost` / `reverse_cost`, −1 = forbidden), so it avoids riding against traffic and prefers cycleways; time is computed for 15 km/h (on foot 5 km/h). The columns are added to an existing table (`ALTER … ADD COLUMN IF NOT EXISTS`, also on backend startup), but **cycleways appear only after running `npm run import:osm` again**.
+- Limitations: a point is snapped to a node, not to an arbitrary spot on a segment. `POST /routes/walk` returns only the shortest route; the noise-aware route is `POST /routes/quiet` (below).
 
-## Komunikacja miejska (GTFS, v2)
-- **Import rozkładu MPK** (wymaga internetu w kontenerze): `docker compose exec backend npm run import:gtfs`. Skrypt pyta API otwartych danych Wrocławia (`api.open-data.cui.wroclaw.pl/od2/6/` — lista archiwów GTFS publikowanych co tydzień, często z wyprzedzeniem), pobiera najnowsze po kolei i wybiera to, które **obowiązuje dzisiaj** (daty z `feed_info.txt` / `calendar.txt`). Gdy w bazie jest już ten sam plik, kończy się od razu — można go więc uruchamiać codziennie; `-- --force` wymusza ponowny import. Bez internetu można podać plik: `docker compose cp gtfs.zip backend:/tmp/gtfs.zip`, potem `docker compose exec backend npm run import:gtfs -- /tmp/gtfs.zip`. Import zastępuje poprzedni rozkład w jednej transakcji.
-- **Przetwarzanie** (`backend/src/transit/`): własny czytnik ZIP (`zip.ts`, bez zależności) i parser CSV; `gtfs.ts` buduje z `stops / routes / trips / stop_times / calendar / shapes` trzy tabele: `transit_stops`, `transit_departures` (linia, kierunek, minuta odjazdu, maska dni tygodnia — ten sam odjazd z różnych dni to jeden wiersz) i `transit_segments` (odcinek między kolejnymi przystankami, wycięty z kształtu trasy i uproszczony algorytmem Douglasa-Peuckera, z liczbą przejazdów tramwajów i autobusów w każdej godzinie dnia roboczego, soboty i niedzieli). Wyjątki z `calendar_dates.txt` (święta) są pomijane — liczymy „typowy tydzień”; po terminie ważności rozkład nadal działa w ten sposób, a interfejs o tym ostrzega.
-- **Hałas komunikacji** (`transit/noise.ts`, `frontend/src/lib/transit-noise.ts`): uproszczony model energetyczny `LAeq,1h = 10·log10((n_tramw·10^(84/10) + n_autob·10^(80/10)) / 3600)` — każdy przejazd to porcja energii o poziomie SEL (ok. 84 dB tramwaj, 80 dB autobus, ok. 10 m od toru). Np. 20 tramwajów na godzinę ≈ 61 dB. To szacunek do porównywania ulic i godzin (bez samochodów), a nie pomiar.
-- **Na mapie:** warstwa **„Hałas komunikacji”** — odcinki tras w kolorach skali dB (tramwaje grubszą linią) dla wybranego typu dnia i godziny (suwak w panelu warstw; domyślnie teraz); warstwa **„Przystanki”** (widoczna po przybliżeniu) — kliknięcie przystanku pokazuje najbliższe odjazdy z liniami i kierunkami, hałas komunikacji w tej godzinie i odczyt najbliższego czujnika (do 300 m). Obie warstwy są domyślnie wyłączone, a dane pobierane przy pierwszym włączeniu.
+## Public transport (GTFS, v2)
+- **Importing the MPK timetable** (needs internet access in the container): `docker compose exec backend npm run import:gtfs`. The script queries Wrocław's open data API (`api.open-data.cui.wroclaw.pl/od2/6/` — a list of GTFS archives published weekly, often in advance), downloads the newest ones one by one and picks the one **valid today** (dates from `feed_info.txt` / `calendar.txt`). When the same file is already in the database it finishes immediately — so it can run daily; `-- --force` forces a re-import. Without internet you can provide a file: `docker compose cp gtfs.zip backend:/tmp/gtfs.zip`, then `docker compose exec backend npm run import:gtfs -- /tmp/gtfs.zip`. The import replaces the previous timetable in a single transaction.
+- **Processing** (`backend/src/transit/`): a custom ZIP reader (`zip.ts`, no dependencies) and a CSV parser; `gtfs.ts` builds three tables from `stops / routes / trips / stop_times / calendar / shapes`: `transit_stops`, `transit_departures` (line, direction, departure minute, weekday mask — the same departure on different days is one row) and `transit_segments` (the segment between consecutive stops, cut from the route shape and simplified with the Douglas-Peucker algorithm, with tram and bus trip counts for every hour of a weekday, Saturday and Sunday). Exceptions from `calendar_dates.txt` (holidays) are skipped — we count a "typical week"; after the validity date the timetable keeps working this way and the interface warns about it.
+- **Transit noise** (`transit/noise.ts`, `frontend/src/lib/transit-noise.ts`): a simplified energy model `LAeq,1h = 10·log10((n_trams·10^(84/10) + n_buses·10^(80/10)) / 3600)` — each pass is a portion of energy at a SEL level (about 84 dB for a tram, 80 dB for a bus, about 10 m from the track). E.g. 20 trams per hour ≈ 61 dB. It is an estimate for comparing streets and hours (without cars), not a measurement.
+- **On the map:** the **"Public transport noise"** layer — route segments in dB-scale colours (trams with a thicker line) for the selected day type and hour (a slider in the layers panel; now by default); the **"Stops"** layer (visible when zoomed in) — clicking a stop shows the next departures with lines and directions, transit noise in that hour and the reading of the nearest sensor (up to 300 m). Both layers are off by default, and their data is fetched the first time they are turned on.
 
-## Wdrożenie: AWS EC2 i CD (v2)
-- Aplikacja działa na serwerze **AWS EC2** (Ubuntu 24.04, Docker Compose) pod domeną z HTTPS (Caddy + Let's Encrypt); frontend i API są pod jednym adresem (`https://domena/` i `https://domena/api/…`), baza i backend nie mają portów publicznych.
-- **CD** (`.github/workflows/cd.yml`): po zielonym CI na `main` GitHub Actions buduje obrazy produkcyjne (`backend/Dockerfile.prod`, `frontend/Dockerfile.prod`), publikuje je w GitHub Container Registry z tagiem = skrót hasha commita, wdraża przez SSH skryptem `cloud/deploy.sh` (healthcheck, automatyczny powrót do poprzedniej wersji), wykonuje test dymny przez HTTPS i w razie błędu wycofuje wdrożenie. Historia wdrożeń: zakładka **Environments → production** na GitHubie.
-- Instrukcja krok po kroku (konto AWS, domena DuckDNS, sekrety GitHub, import danych, obsługa serwera, próba lokalna): **[cloud/README.md](cloud/README.md)**.
+## Deployment: AWS EC2 and CD (v2)
+- The application runs on an **AWS EC2** server (Ubuntu 24.04, Docker Compose) under a domain with HTTPS (Caddy + Let's Encrypt); the frontend and the API share one address (`https://domain/` and `https://domain/api/…`), the database and the backend have no public ports.
+- **CD** (`.github/workflows/cd.yml`): after a green CI run on `main`, GitHub Actions builds the production images (`backend/Dockerfile.prod`, `frontend/Dockerfile.prod`), publishes them to GitHub Container Registry tagged with the short commit hash, deploys over SSH with the `cloud/deploy.sh` script (healthcheck, automatic return to the previous version), runs an HTTPS smoke test and rolls the deployment back on failure. Deployment history: the **Environments → production** tab on GitHub.
+- Step-by-step guide (AWS account, DuckDNS domain, GitHub secrets, data import, server maintenance, local rehearsal): **[cloud/README.md](cloud/README.md)** (in Polish).
 
-## Testy i CI
-- **Testy jednostkowe:** `docker compose exec backend npm test` — wbudowany runner `node:test`, bez dodatkowych zależności. Obejmuje czyste moduły: hasła, JWT, role, analizę zgłoszeń, dopasowanie wydarzeń, walidację odpowiedzi LLM, bazę wiedzy i plan ochrony przed hałasem, czytnik ZIP, parser GTFS i wybór obowiązującego archiwum z API, model hałasu komunikacji, graf dróg, zapytanie Overpass, koszt cichej trasy i CSV (pliki `*.test.ts` obok kodu).
-- **Testy integracyjne:** `docker compose exec backend npm run test:int` — pliki `backend/src/integration/*.int-test.ts` wysyłają prawdziwe żądania HTTP do działającego backendu (a ten do bazy PostGIS / pgRouting): rejestracja i logowanie, role i tokeny, pomiary i alerty, wydarzenia, pełna ścieżka „zgłoszenie → moderacja → alert”, plan ochrony i jego oceny, przystanki i odjazdy z GTFS, trasy piesze i ciche, analityka i CSV. Wymagają kont demo (`SEED_DEMO_USERS=true`), sieci dróg i rozkładu jazdy. Zostawiają w bazie nieszkodliwe ślady (konta `*@echomesh.test`, pomiary, zatwierdzone zgłoszenie testowe); wydarzenia testowe usuwają po sobie.
-- **Testowa sieć dróg:** `docker compose exec backend npm run seed:test-roads` tworzy sztuczną siatkę ulic wokół Rynku — tylko gdy w bazie nie ma jeszcze dróg (lokalnie zwykle niepotrzebne, bo jest `import:osm`). Podobnie `npm run seed:test-transit` tworzy mały testowy rozkład (3 przystanki, tramwaj i autobus przez całą dobę) — tylko gdy nie zaimportowano prawdziwego.
-- **CI (GitHub Actions, `.github/workflows/ci.yml`):** przy każdym pushu na `main` i każdym pull requeście uruchamiają się trzy zadania: *Backend — build and unit tests* (`npm ci`, kompilacja, testy jednostkowe), *Frontend — translations, type check and build* (kompletność tłumaczeń, sprawdzenie typów i `vite build`) oraz *API integration tests* (`docker compose up` bazy i backendu, testowa sieć dróg i rozkład jazdy, `npm run test:int`; przy błędzie logi kontenerów). Wynik widać w zakładce **Actions** i jako ✓ / ✗ przy commicie; odznaki na górze README pokazują stan CI i ostatniego wdrożenia (CD).
-- Zależności są zablokowane w `package-lock.json` (backend i frontend), dzięki czemu CI i Docker instalują dokładnie te same wersje (`npm ci`).
+## Tests and CI
+- **Unit tests:** `docker compose exec backend npm test` — the built-in `node:test` runner, no extra dependencies. Covers pure modules: passwords, JWT, roles, report analysis, event matching, LLM response validation, the knowledge base and noise protection plan, the ZIP reader, the GTFS parser and picking the valid archive from the API, the transit noise model, the road graph, the Overpass query and tile cache, the quiet route cost and CSV (`*.test.ts` files next to the code).
+- **Integration tests:** `docker compose exec backend npm run test:int` — the `backend/src/integration/*.int-test.ts` files send real HTTP requests to the running backend (and it to the PostGIS / pgRouting database): registration and login, password change, roles and tokens, measurements and alerts, events, the full "report → moderation → alert" path, the protection plan and its ratings, GTFS stops and departures, walking and quiet routes, analytics and CSV. They need the demo accounts (`SEED_DEMO_USERS=true`), a road network and a timetable. They leave harmless traces in the database (`*@echomesh.test` accounts, measurements, an approved test report); test events are removed afterwards.
+- **Test road network:** `docker compose exec backend npm run seed:test-roads` creates an artificial street grid around the Market Square — only when there are no roads in the database yet (usually unnecessary locally, since there is `import:osm`). Similarly `npm run seed:test-transit` creates a small test timetable (3 stops, a tram and a bus around the clock) — only when no real one has been imported.
+- **CI (GitHub Actions, `.github/workflows/ci.yml`):** on every push to `main` and every pull request three jobs run: *Backend — build and unit tests* (`npm ci`, build, unit tests), *Frontend — translations, type check and build* (translation completeness, type check and `vite build`) and *API integration tests* (`docker compose up` of the database and backend, test road network and timetable, `npm run test:int`; container logs on failure). Results are visible in the **Actions** tab and as ✓ / ✗ next to the commit; the badges at the top of this README show the state of CI and of the latest deployment (CD).
+- Dependencies are locked in `package-lock.json` (backend and frontend), so CI and Docker install exactly the same versions (`npm ci`).
 
-## Ciche trasy
-- **`POST /routes/quiet`**: `{ "mode": "walk|bike", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (pola poza `from`/`to` opcjonalne; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = bez limitu). Zwraca `quiet` (cicha trasa) i `direct` (najkrótsza do porównania); każda ma `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
-- **Model hałasu w SQL** (`routes/noise-sql.ts`) to ta sama matematyka co termiczna mapa na froncie: IDW z ostatnich odczytów aktywnych czujników (świeżych, `STALE_MINUTES`), zmieszane z tłem 50 dB (zasięg 1500 m), plus do +20 dB wokół trwających wydarzeń. Poziom liczony jest w środku każdej krawędzi i zapisywany w tabeli tymczasowej `route_edges` (jedna transakcja = jeden model dla wszystkich wariantów trasy).
-- **Koszt krawędzi:** `długość × (1 + wrażliwość × ((dB − 50) / 10)²)`; wrażliwość: niska = 1, średnia = 2,5, wysoka = 6; cichsze niż tło nie dostaje bonusu. `pgr_dijkstra` liczy trasę z tym kosztem.
-- **Limit objazdu:** jeśli cicha trasa jest dłuższa niż najkrótsza × (1 + `maxDetour`), wrażliwość jest zmniejszana o połowę (do 5 razy); gdy to nie pomaga, zwracana jest najkrótsza (`sensitivityUsed = 0`). Flaga `detourLimited` mówi, że limit zadziałał.
-- Na froncie (zakładka **Trasa**): przełącznik **Pieszo / Rowerem**, wybór wrażliwości i limitu objazdu, cicha trasa (niebieska) i najkrótsza (szara, przerywana) na mapie oraz tabela porównawcza (dystans, czas, średni i maksymalny hałas).
-- Czyste elementy logiki (`routes/quiet.ts`: koszt, limit objazdu, wybór wrażliwości) i walidacja DTO są pokryte testami: `docker compose exec backend npm test`.
+## Quiet routes
+- **`POST /routes/quiet`**: `{ "mode": "walk|bike", "from": {…}, "to": {…}, "sensitivity": "low|medium|high", "maxDetour": 0.5 }` (fields other than `from`/`to` are optional; `maxDetour`: 0.25 / 0.5 / 1 = +25% / +50% / +100%, `null` = no limit). Returns `quiet` (the quiet route) and `direct` (the shortest one for comparison); each has `coordinates`, `distanceM`, `durationMin`, `avgDb`, `maxDb`.
+- **The noise model in SQL** (`routes/noise-sql.ts`) is the same maths as the heat map in the frontend: IDW from the latest readings of active sensors (fresh ones, `STALE_MINUTES`), blended with a 50 dB background (1500 m range), plus up to +20 dB around ongoing events. The level is computed at the midpoint of every edge and stored in the temporary table `route_edges` (one transaction = one model for all route variants).
+- **Edge cost:** `length × (1 + sensitivity × ((dB − 50) / 10)²)`; sensitivity: low = 1, medium = 2.5, high = 6; quieter than the background gets no bonus. `pgr_dijkstra` computes the route with this cost.
+- **Detour limit:** if the quiet route is longer than the shortest × (1 + `maxDetour`), sensitivity is halved (up to 5 times); if that does not help, the shortest route is returned (`sensitivityUsed = 0`). The `detourLimited` flag says the limit kicked in.
+- In the frontend (the **Route** tab): an **On foot / By bike** switch, sensitivity and detour limit selection, the quiet route (blue) and the shortest one (grey, dashed) on the map, and a comparison table (distance, time, average and maximum noise).
+- The pure parts of the logic (`routes/quiet.ts`: cost, detour limit, sensitivity choice) and DTO validation are covered by tests: `docker compose exec backend npm test`.
 
-## Analityka i administracja
-- Po zalogowaniu w nagłówku widać przełącznik widoków: **Mapa** (wszyscy), **Analityka** (analityk i administrator), **Administracja** (tylko administrator).
-- **Analityka:** karty KPI dla wybranego zakresu (6 h – 7 dni), wykres średnich godzinowych (Recharts; wszystkie czujniki lub jeden — wtedy linia średnia i maksymalna) z zaznaczonym progiem alertu 75 dB oraz przycisk **Eksport CSV**.
-- **Administracja:** zmiana statusu czujnika (aktywny / nieaktywny / serwis; nieaktywny nie przyjmuje pomiarów), lista użytkowników ze zmianą roli (nie można zmienić własnej roli, więc zawsze zostaje co najmniej jeden administrator) oraz baza wydarzeń miejskich (dodawanie, edycja, usuwanie — wydarzenia od razu pojawiają się na mapie).
-- Uprawnienia egzekwuje backend (`@Roles`), a widoki w interfejsie tylko go odzwierciedlają.
+## Analytics and administration
+- After logging in the header shows a view switch: **Map** (everyone), **Analytics** (analysts and administrators), **Administration** (administrators only).
+- **Analytics:** KPI cards for the selected range (6 h – 7 days), a chart of hourly averages (Recharts; all sensors or one — then with an average and a maximum line) with the 75 dB alert threshold marked, and an **Export CSV** button.
+- **Administration:** changing a sensor's status (active / inactive / maintenance; an inactive one accepts no measurements), the user list with role changes (you cannot change your own role, so there is always at least one administrator) and the city events database (adding, editing, deleting — events appear on the map immediately).
+- Permissions are enforced by the backend (`@Roles`); the views in the interface only reflect them.
 
-## Języki i motyw
-- **Trzy języki interfejsu: polski (domyślny), angielski i ukraiński.** Przełącznik PL / EN / UA jest w nagłówku i na ekranie logowania; zmiana działa od razu, bez przeładowania strony, a wybór zapamiętuje przeglądarka (`localStorage`). Tłumaczone są wszystkie teksty interfejsu, formaty dat i liczb (`61,5 dB` / `61.5 dB`), podpis licencji mapy, a także język rozpoznawania i czytania mowy w czacie.
-- **Jak to działa (`frontend/src/i18n/`):** własna, mała implementacja bez bibliotek. Kluczem tłumaczenia jest tekst polski: w kodzie `t('Wyloguj')`, a słowniki `locales/en.json` i `locales/uk.json` mapują go na inne języki (brak wpisu = tekst polski). Wstawki w nawiasach klamrowych: `t('Moderacja ({n})', { n: 3 })`; `tx()` pozwala wstawić do zdania element React (np. pogrubienie), a `tk()` oznacza klucz w stałych, tłumaczony dopiero przy wyświetlaniu.
-- **Kontrola tłumaczeń:** `npm run check:i18n` (skrypt `frontend/scripts/check-i18n.mjs`, także w CI) zbiera z kodu wszystkie klucze i sprawdza, czy każdy ma tłumaczenie EN i UA z tymi samymi wstawkami `{…}`; brak tłumaczenia zatrzymuje CI.
-- **Jasny i ciemny motyw:** przycisk ze słońcem / księżycem obok przełącznika języka. Przy pierwszej wizycie motyw wynika z ustawień systemu, potem z wyboru użytkownika. Ciemny motyw nie wymagał zmian w komponentach: kolory Tailwinda są czytane ze zmiennych CSS, które w ciemnym motywie mają odwróconą skalę (`tailwind.config.js`); kafelki mapy OSM są odwracane filtrem CSS, a znaczniki, strefy i mapa termiczna zachowują prawdziwe kolory.
-- **Teksty z backendu w języku interfejsu:** frontend wysyła w każdym zapytaniu nagłówek `Accept-Language` (`pl` / `en` / `uk`), a backend (`backend/src/i18n/`, ta sama zasada „polski tekst = klucz”, słowniki `en.ts` i `uk.ts`) odpowiada w tym języku: opisy alertów, odpowiedź i porady chatbota (także porady od LLM — prompt podaje język), nagłówki eksportu CSV. Opis alertu jest budowany przy odczycie (z poziomu hałasu, wydarzenia, które trwało wtedy w pobliżu czujnika, albo typu hałasu ze zgłoszenia), więc także stare alerty zmieniają język. Brak nagłówka = polski. Komunikaty błędów API zostają techniczne (po angielsku) — interfejs pokazuje własne, przetłumaczone teksty. Kompletność słowników backendu sprawdza test jednostkowy `i18n.test.ts`.
+## Languages and theme
+- **Three interface languages: Polish (default), English and Ukrainian.** The PL / EN / UA switch is in the header and on the login screen; the change applies instantly, without reloading the page, and the browser remembers the choice (`localStorage`). All interface texts are translated, as well as date and number formats (`61,5 dB` / `61.5 dB`), the map licence caption and the language of speech recognition and read-aloud in the chat.
+- **How it works (`frontend/src/i18n/`):** a small custom implementation without libraries. The translation key is the Polish text: in code `t('Wyloguj')`, and the `locales/en.json` and `locales/uk.json` dictionaries map it to other languages (no entry = the Polish text). Placeholders in curly braces: `t('Moderacja ({n})', { n: 3 })`; `tx()` lets you insert a React element into a sentence (e.g. bold text), and `tk()` marks a key in constants that is translated only when displayed.
+- **Translation check:** `npm run check:i18n` (the `frontend/scripts/check-i18n.mjs` script, also in CI) collects all keys from the code and checks that each one has an EN and a UA translation with the same `{…}` placeholders; a missing translation stops CI.
+- **Light and dark theme:** the sun / moon button next to the language switch. On the first visit the theme follows the system settings, later the user's choice. The dark theme needed no changes in components: Tailwind colours are read from CSS variables, which have an inverted scale in the dark theme (`tailwind.config.js`); OSM map tiles are inverted with a CSS filter, while markers, zones and the heat map keep their true colours.
+- **Backend texts in the interface language:** the frontend sends an `Accept-Language` header (`pl` / `en` / `uk`) with every request, and the backend (`backend/src/i18n/`, the same "Polish text = key" rule, `en.ts` and `uk.ts` dictionaries) answers in that language: alert descriptions, the chatbot's reply and tips (including LLM tips — the prompt specifies the language), CSV export headers. An alert description is built on read (from the noise level, the event that was taking place near the sensor at the time, or the noise type from the report), so old alerts change language too. No header = Polish. API error messages stay technical (in English) — the interface shows its own translated texts. The completeness of the backend dictionaries is checked by the `i18n.test.ts` unit test.
 
-## Wygląd na telefonie i tablecie
-- **Nagłówek:** na wąskim ekranie widać tylko logo, kropkę stanu systemu i przycisk menu ☰ (widoki, stan, język, motyw, wylogowanie); od szerokości tabletu wszystko jest w nagłówku.
-- **Zakładki panelu** to siatka „ikona + krótki podpis” — mieszczą się naraz w każdym języku, bez przewijania w poziomie; liczba zgłoszeń do moderacji jest plakietką przy ikonie.
-- **Telefon:** mapa zajmuje cały ekran, zakładki są w dolnym pasku nawigacji, a wybrana zakładka wysuwa się od dołu jako panel nad mapą (ponowne dotknięcie zakładki lub ✕ chowa go; podczas wskazywania punktu na mapie panel znika sam). Warstwy i legenda mapy są schowane pod przyciskiem **Warstwy**.
-- **Komputer (od 1024 px):** stały panel boczny z zakładkami u góry, jak wcześniej.
+## Phone and tablet layout
+- **Header:** on a narrow screen only the logo, the system status dot and the ☰ menu button are visible (views, status, language, theme, password change, logout); from tablet width everything is in the header.
+- **Panel tabs** are a grid of "icon + short label" with full names — they fit at once in every language, without horizontal scrolling; the number of reports awaiting moderation is a badge on the icon.
+- **Phone:** the map fills the whole screen, the tabs are in the bottom navigation bar, and the selected tab slides up from the bottom as a panel over the map (tapping the tab again or ✕ hides it; while picking a point on the map the panel disappears by itself). Map layers and the legend are hidden under the **Layers** button (also in landscape orientation).
+- **Desktop (from 1024 px):** a fixed side panel with tabs at the top.
 
-## Komendy: uruchomienie, testy, diagnostyka
-| Sytuacja | Komenda |
+## Commands: running, testing, diagnostics
+| Situation | Command |
 |---|---|
-| Pierwsze uruchomienie | `Copy-Item .env.example .env` (w `.env`: `SEED_DEMO_USERS=true`), potem `docker compose up -d --build` |
-| Import dróg dla tras (raz) | `docker compose exec backend npm run import:osm` |
-| Import / odświeżenie rozkładu MPK | `docker compose exec backend npm run import:gtfs` |
-| Dane na żywo (symulator) | `.\scripts\simulate.ps1` (w drugim oknie PowerShell) |
-| Test dymny całego systemu | `.\scripts\smoke-test.ps1` (z zgłoszeniem i moderacją: `-WithChat`) |
-| Testy jednostkowe backendu | `docker compose exec backend npm test` |
-| Testy integracyjne API | `docker compose exec backend npm run test:int` |
-| Kontrola tłumaczeń | `docker compose exec frontend npm run check:i18n` |
-| Wynik CI | zakładka **Actions** na GitHubie (lub ✓ / ✗ przy commicie) |
-| Stan kontenerów / logi | `docker compose ps` / `docker compose logs -f backend` |
-| Zmiana `.env` | `docker compose up -d --force-recreate backend` |
-| Zmiana zależności | `docker compose up -d --build -V backend` (lub `frontend`) |
-| Pełny reset bazy (kasuje dane, drogi i rozkład!) | `docker compose down -v`, potem `up -d` i ponownie `import:osm` oraz `import:gtfs` |
-| Zajrzeć do bazy | `docker compose exec db psql -U echomesh -d echomesh -c "\dt"` |
-
+| First run | `Copy-Item .env.example .env` (in `.env`: `SEED_DEMO_USERS=true`), then `docker compose up -d --build` |
+| Import roads for routing (once) | `docker compose exec backend npm run import:osm` |
+| Import / refresh the MPK timetable | `docker compose exec backend npm run import:gtfs` |
+| Live data (simulator) | `.\scripts\simulate.ps1` (in a second PowerShell window) |
+| Smoke test of the whole system | `.\scripts\smoke-test.ps1` (with a report and moderation: `-WithChat`) |
+| Backend unit tests | `docker compose exec backend npm test` |
+| API integration tests | `docker compose exec backend npm run test:int` |
+| Translation check | `docker compose exec frontend npm run check:i18n` |
+| CI result | the **Actions** tab on GitHub (or ✓ / ✗ next to the commit) |
+| Container state / logs | `docker compose ps` / `docker compose logs -f backend` |
+| `.env` changed | `docker compose up -d --force-recreate backend` |
+| Dependencies changed | `docker compose up -d --build -V backend` (or `frontend`) |
+| Full database reset (deletes data, roads and timetable!) | `docker compose down -v`, then `up -d` and `import:osm` plus `import:gtfs` again |
+| Look into the database | `docker compose exec db psql -U echomesh -d echomesh -c "\dt"` |
